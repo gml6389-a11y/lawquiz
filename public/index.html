@@ -64,7 +64,9 @@ details{border:1px solid #e1e5e3;border-radius:12px;padding:10px 12px;margin-top
 /* 타이머 UI */
 .timerBox{background:#fff3f3;border:1px solid #ffd0d0;border-radius:12px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;margin-top:10px}
 .timerProgress{height:5px;background:#f0e3e3;border-radius:99px;overflow:hidden;margin-top:4px}
-.timerProgress span{display:block;height:100%;background:#d94848;transition:0.1s linear}
+.timerProgress span{display:block;height:100%;background:#d94848;will-change:width}
+.timerPause{border:1px solid #EBC9C6;background:#fff;color:#c02b2b;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer}
+.timerBox.paused{opacity:.75}.timerBox.paused+.timerProgress span{background:#b9a5a5}
 .timerText{font-size:14px;font-weight:800;color:#c02b2b}
 
 /* 모달 */
@@ -583,37 +585,61 @@ function checkAnswerCorrect(selected, answer){
 
 function stopTimer(){
   if(S.timerInterval){
-    clearInterval(S.timerInterval);
+    cancelAnimationFrame(S.timerInterval);
     S.timerInterval = null;
   }
 }
 
 function startTimerIfNeeded(){
   stopTimer();
+  S.timerPaused = false;
   if(!S.setupTimerEnabled || S.submitted || S.screen !== "quizPage") return;
 
+  S.timerMs = S.setupTimerSeconds * 1000;
   S.timeLeft = S.setupTimerSeconds;
+  S.timerLast = performance.now();
   updateTimerUI();
 
-  S.timerInterval = setInterval(()=>{
-    S.timeLeft--;
+  const loop = (now)=>{
+    if(!S.timerPaused){
+      S.timerMs -= (now - S.timerLast);
+    }
+    S.timerLast = now;
+    S.timeLeft = Math.max(0, Math.ceil(S.timerMs / 1000));
     updateTimerUI();
-    if(S.timeLeft <= 0){
+    if(S.timerMs <= 0){
       stopTimer();
       alert("제한시간이 종료되었습니다! 오답 처리됩니다.");
       submitQ(true);
+      return;
     }
-  }, 1000);
+    S.timerInterval = requestAnimationFrame(loop);
+  };
+  S.timerInterval = requestAnimationFrame(loop);
+}
+
+function toggleTimerPause(){
+  if(!S.timerInterval) return;
+  S.timerPaused = !S.timerPaused;
+  S.timerLast = performance.now();
+  updateTimerUI();
+}
+
+function timerPct(){
+  let total = S.setupTimerSeconds * 1000;
+  let ms = (S.timerMs ?? total);
+  return Math.max(0, Math.min(100, ms / total * 100));
 }
 
 function updateTimerUI(){
   let el = document.getElementById("timerDisplay");
   let bar = document.getElementById("timerProgressBar");
+  let btn = document.getElementById("timerPauseBtn");
+  let box = document.getElementById("timerBox");
   if(el) el.innerText = `${S.timeLeft}초`;
-  if(bar){
-    let pct = Math.max(0, (S.timeLeft / S.setupTimerSeconds) * 100);
-    bar.style.width = pct + "%";
-  }
+  if(bar) bar.style.width = timerPct() + "%";
+  if(btn) btn.innerText = S.timerPaused ? "▶ 계속" : "❚❚ 일시정지";
+  if(box) box.classList.toggle("paused", !!S.timerPaused);
 }
 
 function prevQ(){
@@ -1163,12 +1189,15 @@ function quizPage(){
     ${S.returnQuiz ? `<div class="notice" style="margin-top:10px">5지선다 문제의 지문을 OX로 푸는 중입니다. 끝나면 원래 문제로 돌아갑니다. <button class="badge btn" onclick="returnToMcq()">지금 돌아가기</button></div>` : ''}
 
     ${S.setupTimerEnabled && !S.submitted ? `
-      <div class="timerBox">
+      <div id="timerBox" class="timerBox${S.timerPaused?' paused':''}">
         <span style="font-size:12px;font-weight:700;color:#9b2a2a">제한시간</span>
-        <span id="timerDisplay" class="timerText">${S.timeLeft}초</span>
+        <span style="display:flex;align-items:center;gap:8px">
+          <span id="timerDisplay" class="timerText">${S.timeLeft}초</span>
+          <button id="timerPauseBtn" class="timerPause" onclick="toggleTimerPause()">${S.timerPaused?'▶ 계속':'❚❚ 일시정지'}</button>
+        </span>
       </div>
       <div class="timerProgress">
-        <span id="timerProgressBar" style="width:${(S.timeLeft/S.setupTimerSeconds)*100}%"></span>
+        <span id="timerProgressBar" style="width:${timerPct()}%"></span>
       </div>
     ` : ''}
 
