@@ -279,6 +279,7 @@ details{border-color:var(--line)}
 .nextTop{margin-top:12px;display:flex;align-items:center;justify-content:center;gap:10px}
 .kbdHint{display:none;font-size:11px;font-weight:600;border:1px solid currentColor;border-radius:5px;padding:1px 6px;opacity:.55}
 @media (hover:hover) and (pointer:fine){ .kbdHint{display:inline-block} .oxBtn{position:relative} .oxBtn .kbdHint{position:absolute;right:10px;bottom:8px} }
+.allEmph{text-decoration-thickness:2px;text-underline-offset:3px;color:#c0392b}
 .amendBox{font-size:13.5px;line-height:1.6;background:#eef4ff;border:1px solid #c9dafc;color:#1d3d7a;border-radius:10px;padding:7px 10px;margin:4px 0 6px}.amendBox b{margin-right:4px}
 .aiTag{display:inline-block;font-size:12px;color:#8a5a00;background:#fff6e0;border:1px solid #f0d9a0;border-radius:8px;padding:3px 8px;margin:4px 0 2px}.aiTag b{color:#c0392b}
 .briefBox{white-space:pre-wrap;line-height:1.75;margin:6px 0 4px;font-size:15px}
@@ -1219,7 +1220,7 @@ function quizPage(){
       ${q.noAnswer ? `<span class="badge warn">상법 개정으로 정답 없음</span>` : ""}
     </div>
 
-    <div class="qtext">${esc(q.text)}</div>
+    <div class="qtext">${qTextHtml(q)}</div>
 
     ${!isBinary?`<div class="meta" style="margin-bottom:8px;color:#245c35">${isMultiAns ? "정답을 모두 골라야 정답 처리됩니다." : "복수 정답 문제인 경우 선지를 여러 개 선택할 수 있습니다."}</div>`:""}
 
@@ -1342,7 +1343,7 @@ function testPlayPage(){
       </div>
       ${q.multi ? `<span class="badge warn">모두 고르시오 (복수정답)</span>` : ''}
       ${q.noAnswer ? `<span class="badge warn">상법 개정으로 정답 없음</span>` : ''}
-      <div class="qtext">${esc(q.text)}</div>
+      <div class="qtext">${qTextHtml(q)}</div>
       <div class="answers ${q.type==='ox'?'oxRow':''}">
         ${q.type === 'ox'
           ? ["O","X"].map(a=>{
@@ -1433,12 +1434,12 @@ function renderTestResultItems(){
       <summary>
         <span class="num">${it.idx}번</span>
         <span class="badge ${it.isCorr?'good':'red'}">${it.isCorr?'정답':'오답'}</span>
-        <span class="txt">${esc(q.text)}</span>
+        <span class="txt">${qTextHtml(q)}</span>
         <span class="sec">${it.spent}초</span>
         <span class="chev">▶</span>
       </summary>
       <div class="resBody">
-        <p style="margin:10px 0 6px;white-space:pre-wrap">${esc(q.text)}</p>
+        <p style="margin:10px 0 6px;white-space:pre-wrap">${qTextHtml(q)}</p>
         ${choicesHtml}
         <p style="margin:8px 0 2px;color:${it.isCorr?'#245c35':'#c02b2b'}"><b>내 답:</b> ${esc(it.userAns.join(', ') || '미선택')}</p>
         <p style="margin:0;color:#173d2a"><b>정답:</b> ${esc(ansLabel(q))}</p>
@@ -1950,7 +1951,7 @@ function qPopupView(){
             ${q.multi?'<span class="badge warn">모두 고르시오</span>':''}
             ${q.noAnswer?'<span class="badge warn">상법 개정으로 정답 없음</span>':''}
           </div>
-          <div style="white-space:pre-wrap;line-height:1.65;font-size:15px">${esc(q.text)}</div>
+          <div style="white-space:pre-wrap;line-height:1.65;font-size:15px">${qTextHtml(q)}</div>
           ${q.type!=='ox' ? (q.choices||[]).map((c,i)=>{ let n=String(i+1), isA=ans.includes(n);
             return `<div class="resChoice ${isA?'isAns':''}">${n}. ${esc(c)}${isA?' ':''}</div>`; }).join('') : ''}
           <p style="margin:12px 0 4px">정답: <strong style="color:#173d2a;font-size:16px">${esc(ansLabel(q))}</strong></p>
@@ -2471,6 +2472,11 @@ document.addEventListener("keydown", function(e){
 // 핵심 해설: meta.brief가 있으면 먼저 보여 주고, 원문 해설은 접어 둠
 function briefHtml(text){
   return esc(text).replace(/^(.*?)\s→\s(.*)$/gm, (m,a,b)=>`<span class="fixLine"><del>${a}</del> → <ins>${b}</ins></span>`);
+}
+function qTextHtml(q){
+  let h = esc(q.text);
+  if(q.type === "mcq" && q.multi) h = h.replace("모두", '<u class="allEmph"><b>모두</b></u>');
+  return h;
 }
 function amendHtml(q){
   let n = q.meta && q.meta.amendNote;
