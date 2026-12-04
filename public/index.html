@@ -281,6 +281,10 @@ details{border-color:var(--line)}
 @media (hover:hover) and (pointer:fine){ .kbdHint{display:inline-block} .oxBtn{position:relative} .oxBtn .kbdHint{position:absolute;right:10px;bottom:8px} }
 .allEmph{text-decoration-thickness:2px;text-underline-offset:3px;color:#c0392b}
 .amendBox{font-size:13.5px;line-height:1.6;background:#eef4ff;border:1px solid #c9dafc;color:#1d3d7a;border-radius:10px;padding:7px 10px;margin:4px 0 6px}.amendBox b{margin-right:4px}
+.srcTag{display:inline-block;font-size:12px;color:#1f5f3f;background:#e9f7ef;border:1px solid #b7e1c7;border-radius:8px;padding:3px 8px;margin:4px 0 2px}
+.artBox{margin:8px 0 2px;border:1px solid #d9dfeb;border-radius:10px;background:#f7f9fc;padding:6px 10px;font-size:13px}
+.artBox summary{cursor:pointer;font-weight:600;color:#3a4a6b}
+.artBox .artText{white-space:pre-wrap;line-height:1.55;margin:6px 0;color:#333}
 .aiTag{display:inline-block;font-size:12px;color:#8a5a00;background:#fff6e0;border:1px solid #f0d9a0;border-radius:8px;padding:3px 8px;margin:4px 0 2px}.aiTag b{color:#c0392b}
 .briefBox{white-space:pre-wrap;line-height:1.75;margin:6px 0 4px;font-size:15px}
 .fixLine{display:inline-block;background:#FFF6E0;border-radius:6px;padding:3px 8px;margin:2px 0 6px;font-weight:650}
@@ -2493,8 +2497,9 @@ function explainBlockInner(q){
   let brief = q.meta && q.meta.brief && !q.updatedBy ? String(q.meta.brief).trim() : "";
   if(brief){
     let open = !!S.explainOpen[q.id];
-    let tag = q.meta.aiBrief ? `<div class="aiTag">AI 작성 해설${q.meta.review ? ' · <b>검토 필요</b>' : ''} — 원 해설이 없어 Claude가 작성했습니다</div>` : '';
-    return `${tag}<div class="briefBox">${briefHtml(brief)}</div>
+    let tag = q.meta.aiBrief ? `<div class="aiTag">AI 작성 해설${q.meta.review ? ' · <b>검토 필요</b>' : ''} — 원 해설이 없어 Claude가 작성했습니다</div>` : (q.meta.explSrc ? `<div class="srcTag">원문 해설: ${esc(q.meta.explSrc)}</div>` : '');
+    let arts = (q.meta.articles||[]).length ? `<details class="artBox"${q.type==='ox'?' open':''}><summary>📜 관련 조문 원문</summary>${q.meta.articles.map(t=>`<div class="artText">${esc(t)}</div>`).join('')}</details>` : '';
+    return `${tag}<div class="briefBox">${briefHtml(brief)}</div>${arts}
       ${raw ? `<button class="foldBtn" onclick="S.explainOpen['${esc(q.id)}']=!S.explainOpen['${esc(q.id)}'];render()">${open?'원문 해설 접기 ▲':'원문 해설 보기 ▼'}</button>
       ${open ? `<p class="rawExplain">${explainHtml(q)}</p>` : ''}` : ''}`;
   }
