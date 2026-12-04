@@ -279,6 +279,7 @@ details{border-color:var(--line)}
 .nextTop{margin-top:12px;display:flex;align-items:center;justify-content:center;gap:10px}
 .kbdHint{display:none;font-size:11px;font-weight:600;border:1px solid currentColor;border-radius:5px;padding:1px 6px;opacity:.55}
 @media (hover:hover) and (pointer:fine){ .kbdHint{display:inline-block} .oxBtn{position:relative} .oxBtn .kbdHint{position:absolute;right:10px;bottom:8px} }
+.aiTag{display:inline-block;font-size:12px;color:#8a5a00;background:#fff6e0;border:1px solid #f0d9a0;border-radius:8px;padding:3px 8px;margin:4px 0 2px}.aiTag b{color:#c0392b}
 .briefBox{white-space:pre-wrap;line-height:1.75;margin:6px 0 4px;font-size:15px}
 .fixLine{display:inline-block;background:#FFF6E0;border-radius:6px;padding:3px 8px;margin:2px 0 6px;font-weight:650}
 .fixLine del{color:var(--red);text-decoration:line-through;text-decoration-thickness:2px}
@@ -1837,6 +1838,7 @@ function getFilteredBankQuestions(){
     if(F.only === "unsolved" && st(q.id).attempts > 0) return false;
     if(F.only === "bookmark" && !bookmarks.includes(q.id)) return false;
     if(F.only === "nopending" && !(m.explanationPending)) return false;
+    if(F.only === "review" && !(m.review)) return false;
     if(S.search){
       let hay = (`${q.text} ${q.category} ${m.exam||''} ${m.examTitle||''} ${m.source||''} ${(q.choices||[]).join(' ')} ${q.explanation||''}`).toLowerCase();
       let words = S.search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1910,7 +1912,7 @@ function bankPage(){
       <label>정렬${sel('sort', [["toc","목차순"],["exam","회차순(오래된 순)"],["examDesc","회차순(최신 순)"],["wrong","오답 많은 순"],["rate","정답률 낮은 순"],["edited","최근 수정 순"]], F.sort)}</label>
       <label>대단원${sel('p1', [["","전체 대단원"],...Object.keys(tree).map(k=>[k,k])], F.p1)}</label>
       <label>중단원${sel('p2', [["","전체 중단원"],...p2opts.map(k=>[k,k])], F.p2)}</label>
-      <label style="grid-column:1/-1">보기${sel('only', [["","전체 문제"],["edited","수정된 문제만"],["wrong","틀린 적 있는 문제"],["unsolved","안 푼 문제"],["bookmark","북마크한 문제"],["nopending","해설 없는 문제"]], F.only)}</label>
+      <label style="grid-column:1/-1">보기${sel('only', [["","전체 문제"],["edited","수정된 문제만"],["wrong","틀린 적 있는 문제"],["unsolved","안 푼 문제"],["bookmark","북마크한 문제"],["nopending","해설 없는 문제"],["review","AI 해설 검토 필요"]], F.only)}</label>
     </div>
     ${(F.src||F.p1||F.p2||F.only||S.search||F.sort!=='toc') ? `<button class="badge btn" style="margin-bottom:10px" onclick="S.bankF={src:'',p1:'',p2:'',only:'',sort:'toc'};S.search='';S.bankLimit=100;render()">↺ 조건 초기화</button>` : ''}
     <div id="bankListContainer">
@@ -2474,7 +2476,8 @@ function explainBlock(q){
   let brief = q.meta && q.meta.brief && !q.updatedBy ? String(q.meta.brief).trim() : "";
   if(brief){
     let open = !!S.explainOpen[q.id];
-    return `<div class="briefBox">${briefHtml(brief)}</div>
+    let tag = q.meta.aiBrief ? `<div class="aiTag">AI 작성 해설${q.meta.review ? ' · <b>검토 필요</b>' : ''} — 원 해설이 없어 Claude가 작성했습니다</div>` : '';
+    return `${tag}<div class="briefBox">${briefHtml(brief)}</div>
       ${raw ? `<button class="foldBtn" onclick="S.explainOpen['${esc(q.id)}']=!S.explainOpen['${esc(q.id)}'];render()">${open?'원문 해설 접기 ▲':'원문 해설 보기 ▼'}</button>
       ${open ? `<p class="rawExplain">${explainHtml(q)}</p>` : ''}` : ''}`;
   }
