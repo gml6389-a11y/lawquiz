@@ -272,6 +272,16 @@ details{border-color:var(--line)}
 .miniEdit:hover{color:var(--ink);border-color:#C9CFD8}
 .miniEdit.static{position:static}
 
+
+/* 다음 문제 버튼 · 단축키 표시 · 핵심 해설 */
+.nextTop{margin-top:12px;display:flex;align-items:center;justify-content:center;gap:10px}
+.kbdHint{display:none;font-size:11px;font-weight:600;border:1px solid currentColor;border-radius:5px;padding:1px 6px;opacity:.55}
+@media (hover:hover) and (pointer:fine){ .kbdHint{display:inline-block} .oxBtn{position:relative} .oxBtn .kbdHint{position:absolute;right:10px;bottom:8px} }
+.briefBox{white-space:pre-wrap;line-height:1.75;margin:6px 0 4px;font-size:15px}
+.fixLine{display:inline-block;background:#FFF6E0;border-radius:6px;padding:3px 8px;margin:2px 0 6px;font-weight:650}
+.fixLine del{color:var(--red);text-decoration:line-through;text-decoration-thickness:2px}
+.fixLine ins{color:var(--green);text-decoration:none}
+.rawExplain{white-space:pre-wrap;color:var(--sub);font-size:14px;border-left:3px solid var(--line);padding-left:10px;margin-top:6px}
 </style>
 </head>
 <body><div id="app"></div>
@@ -1186,7 +1196,7 @@ function quizPage(){
       ${q.type==="ox"
         ?["O","X"].map(a=>{
           let isSel = Array.isArray(S.selected) && S.selected.includes(a);
-          return `<button class="answer oxBtn ${isSel?"sel":""}" onclick="choose('${a}')" ${S.submitted?"disabled":""}>${a==="O"?ICON.o:ICON.x}</button>`;
+          return `<button class="answer oxBtn ${isSel?"sel":""}" onclick="choose('${a}')" ${S.submitted?"disabled":""}>${a==="O"?ICON.o:ICON.x}<span class="kbdHint">${a==="O"?"←":"→"}</span></button>`;
         }).join("")
         :q.choices.map((c,i)=>{
           let numStr = String(i+1);
@@ -1200,6 +1210,8 @@ function quizPage(){
         }).join("")}
     </div>
 
+    ${S.submitted&&!S.retryPrompt?`<button class="primary full nextTop" onclick="nextQ()">${S.qi===S.queue.length-1?(S.returnQuiz?"원래 문제로 돌아가기":"세트 완료 (학습 종료)"):"다음 문제"}<span class="kbdHint">Space</span></button>`:""}
+
     ${!S.submitted && q.type!=="ox"?`<button class="primary full" onclick="submitQ()" ${(!S.selected || !S.selected.length)?"disabled":""}>정답 제출${!isBinary && S.selected.length ? ` (${S.selected.length}개 선택됨)` : ''}</button>`:""}
 
     ${S.retryPrompt?`<div class="result wrong"><b>오답입니다.</b><p>다시 푸시겠습니까?</p><div class="row"><button class="primary" onclick="retryQ()">YES (다시 풀기)</button><button class="secondary" onclick="showAns()">NO (정답 보기)</button></div></div>`:""}
@@ -1212,7 +1224,6 @@ function quizPage(){
       <div class="explain"><b>해설</b>${explainBlock(q)}${editorLine(q)}${srcLine(q)}</div>
       ${q.type!=="ox" && linkedOx(q.id).length && !S.returnQuiz ? `<button class="${correct?'secondary':'primary'} full" onclick="startOxFromMcqInQuiz('${esc(q.id)}')">이 문제 지문 ${linkedOx(q.id).length}개를 OX로 풀기</button>` : ''}
       <div class="note"><b>내 메모</b><input value="${esc(notes[q.id] || "")}" placeholder="메모를 입력하세요" onchange="setNote('${esc(q.id)}',this.value)"></div>
-      <button class="primary full" onclick="nextQ()">${S.qi===S.queue.length-1?(S.returnQuiz?"원래 문제로 돌아가기":"세트 완료 (학습 종료)"):"다음 문제"}</button>
     </div>`:""}
   </section>`;
 }
@@ -2384,15 +2395,66 @@ function clearLogin(){
 function explainLines(text){
   return String(text||"").split("\n").reduce((n,l)=>n+Math.max(1,Math.ceil(l.length/34)),0);
 }
+
+// ===== 키보드 단축키 (PC) =====
+// 문제 풀이: ← O, → X, 1~5 선지 선택, Enter 정답 제출, Space 다음 문제
+// 실전 테스트: ← O, → X, 1~5 선지 선택, Space 다음 문제
+document.addEventListener("keydown", function(e){
+  let t = e.target, tag = (t && t.tagName || "").toLowerCase();
+  if(tag === "input" || tag === "textarea" || tag === "select" || (t && t.isContentEditable)) return;
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if(S.showSetupModal || S.qPopup || S.editingId) return;
+  let k = e.key;
+  if(S.screen === "quizPage"){
+    let q = S.queue && S.queue[S.qi]; if(!q) return;
+    if(k === " " || k === "Spacebar"){
+      if(S.submitted && !S.retryPrompt){ e.preventDefault(); nextQ(); }
+      else if(!S.submitted && q.type !== "ox" && S.selected && S.selected.length){ e.preventDefault(); submitQ(); }
+      else e.preventDefault();
+      return;
+    }
+    if(S.retryPrompt) return;
+    if(q.type === "ox" && !S.submitted){
+      if(k === "ArrowLeft"){ e.preventDefault(); choose("O"); }
+      else if(k === "ArrowRight"){ e.preventDefault(); choose("X"); }
+      return;
+    }
+    if(q.type !== "ox" && !S.submitted){
+      if(/^[1-5]$/.test(k) && q.choices && q.choices.length >= +k){ e.preventDefault(); choose(k); }
+      else if(k === "Enter" && S.selected && S.selected.length){ e.preventDefault(); submitQ(); }
+    }
+  } else if(S.screen === "testPlayPage"){
+    let q = S.testQueue && S.testQueue[S.testQi]; if(!q) return;
+    if(q.type === "ox" && k === "ArrowLeft"){ e.preventDefault(); chooseTestAnswer("O"); }
+    else if(q.type === "ox" && k === "ArrowRight"){ e.preventDefault(); chooseTestAnswer("X"); }
+    else if(q.type !== "ox" && /^[1-5]$/.test(k) && q.choices && q.choices.length >= +k){ e.preventDefault(); chooseTestAnswer(k); }
+    else if(k === " " || k === "Spacebar"){
+      e.preventDefault();
+      if(S.testQi === S.testQueue.length - 1){ if(confirm("답안을 제출하고 채점할까요?")) finishTestExam(); }
+      else moveTestQ(1);
+    }
+  }
+});
+
+// 핵심 해설: meta.brief가 있으면 먼저 보여 주고, 원문 해설은 접어 둠
+function briefHtml(text){
+  return esc(text).replace(/^(.*?)\s→\s(.*)$/gm, (m,a,b)=>`<span class="fixLine"><del>${a}</del> → <ins>${b}</ins></span>`);
+}
 function explainBlock(q){
   let raw = q.explanation && q.explanation.trim() ? q.explanation : "";
+  let brief = q.meta && q.meta.brief && !q.updatedBy ? String(q.meta.brief).trim() : "";
+  if(brief){
+    let open = !!S.explainOpen[q.id];
+    return `<div class="briefBox">${briefHtml(brief)}</div>
+      ${raw ? `<button class="foldBtn" onclick="S.explainOpen['${esc(q.id)}']=!S.explainOpen['${esc(q.id)}'];render()">${open?'원문 해설 접기 ▲':'원문 해설 보기 ▼'}</button>
+      ${open ? `<p class="rawExplain">${explainHtml(q)}</p>` : ''}` : ''}`;
+  }
   let long = explainLines(raw) > 5;
   if(!long) return `<p>${explainHtml(q)}</p>`;
   let open = !!S.explainOpen[q.id];
   return `<p class="${open?'':'clamp5'}">${explainHtml(q)}</p>
     <button class="foldBtn" onclick="S.explainOpen['${esc(q.id)}']=!S.explainOpen['${esc(q.id)}'];render()">${open?'해설 접기 ▲':'해설 펼치기 ▼'}</button>`;
 }
-
 
 // 1. 화면 즉시 렌더링
 render();
