@@ -2294,7 +2294,7 @@ async function fetchBootstrap(){
   try {
     const data = await api('/api/bootstrap');
     if (data.app) appInfo = data.app;
-    if (Array.isArray(data.bank)) bank = data.bank.filter(isOwnQ).map(prepQ);
+    if (Array.isArray(data.bank)) bank = data.bank.filter(isOwnQ).filter(x => !(x.meta && x.meta.hidden)).map(prepQ);
     stats = data.stats || {};
     bookmarks = data.bookmarks || [];
     notes = data.notes || {};
