@@ -349,6 +349,7 @@ function applyQuestionUpdate(nq){
 }
 
 let S = {
+  unitSrc: (()=>{ try{ return localStorage.getItem("unitSrc")||""; }catch(e){ return ""; } })(),
   screen:"home", files:[], pendingQuestions:[], pendingMetaList:[], queue:[], qi:0, selected:[], submitted:false,
   retryPrompt:false, retrying:false, subject:null, group:null,
   search:"", editingId:null, editDraft:null,
@@ -1513,14 +1514,19 @@ function selList(type, mode, sel){
   }
   if(mode === "unit"){
     let set = new Set(sel.leaves);
+    if(sel === S.sel) base = base.filter(unitSrcOk);
     return base.filter(q => set.has(leafKey(q.categoryPath)));
   }
   return base;
 }
+// 단원별 풀기 출처 필터: '' 전체 / '변시' / '모의'
+function unitSrcOk(q){ return !S.unitSrc || ((q.meta||{}).examType === S.unitSrc); }
+function setUnitSrc(v){ S.unitSrc = v; try{ localStorage.setItem("unitSrc", v); }catch(e){} render(); }
 function strHash(s){ let h = 0; for(let i=0;i<s.length;i++){ h = (h*31 + s.charCodeAt(i)) | 0; } return (h>>>0).toString(36); }
 function scopeKey(){
   let sel = S.sel, keys = S.setupMode === "exam" ? [...sel.exams].sort() : [...sel.leaves].sort();
-  return `${S.setupType}|${S.setupMode}|${strHash(keys.join("|"))}`;
+  let src = S.setupMode === "unit" && S.unitSrc ? `|${S.unitSrc}` : "";
+  return `${S.setupType}|${S.setupMode}|${strHash(keys.join("|"))}${src}`;
 }
 function scopeLabel(){
   let sel = S.sel, names;
@@ -1530,7 +1536,8 @@ function scopeLabel(){
     names = sel.leaves.map(k => k.split(" > ").slice(-1)[0]);
   }
   let txt = names.length <= 2 ? names.join("·") : `${names[0]} 외 ${names.length-1}개`;
-  return `${typeLabel(S.setupType)} · ${txt}`;
+  let src = S.setupMode === "unit" && S.unitSrc ? ` · ${S.unitSrc}만` : "";
+  return `${typeLabel(S.setupType)} · ${txt}${src}`;
 }
 
 // ---------- 회차 다중 선택 ----------
@@ -1779,6 +1786,7 @@ function toggleUnitOpen(target, id){
 function renderUnitPicker(target, qtype){
   let sel = selOf(target);
   let base = bank.filter(q => q.type === qtype);
+  if(target === "setup") base = base.filter(unitSrcOk);
   let tree = buildTocTree(null, null, base);
   let selected = new Set(sel.leaves);
   let nodeState = node => {
@@ -2225,6 +2233,9 @@ function setupPage(){
   return topBar(`${typeLabel(S.setupType)} · ${isExam?'회차별':'단원별'}`, "home")+`
   <section class="section" style="padding-bottom:120px">
     <div style="margin:6px 0 8px"><b style="font-size:17px">${isExam ? "회차 선택" : "단원 선택"}</b> <small class="meta">여러 개 선택 가능 · 다시 누르면 해제</small></div>
+    ${isExam ? '' : `<div class="segmentedControl" style="margin:0 0 12px">
+      ${[["","전체"],["변시","변시만"],["모의","모의만"]].map(([v,l])=>`<button class="${(S.unitSrc||'')===v?'active':''}" onclick="setUnitSrc('${v}')">${l} <small>(${bank.filter(q=>q.type===S.setupType&&(!v||(q.meta||{}).examType===v)).length})</small></button>`).join('')}
+    </div>`}
     ${isExam ? renderExamPicker("setup", S.setupType) : renderUnitPicker("setup", S.setupType)}
   </section>
   <div class="startDock">
