@@ -1244,6 +1244,12 @@ function startListQuiz(list, label, back, timerSec){
   S.setupTimerEnabled = !!timerSec;
   if(timerSec) S.setupTimerSeconds = timerSec;
   S.returnQuiz = null; beginSet(list, false);
+  if(["wrongPage","finalPage","bookmarkPage"].includes(S.quizBack)){   // 오답·막판·별표 풀이도 '이어서 풀기' 대상
+    settings.lastSession = {back:S.quizBack, label, queueIds:list.map(q=>q.id), log:{}, qi:0,
+      timerEnabled:!!timerSec, timerSeconds:timerSec||30, at:new Date().toISOString()};
+    rootSettings.lastSubj = SUBJ;
+    persistLastSession(true);
+  }
   S.screen = "quizPage";
   render();
   if(timerSec) startTimerIfNeeded();
@@ -2287,6 +2293,7 @@ function saveLastSession(){
   let ls = {type:S.setupType, mode:S.setupMode, sel:{exams:[...S.sel.exams], leaves:[...S.sel.leaves]},
             count:S.setupCount, timerEnabled:S.setupTimerEnabled, timerSeconds:S.setupTimerSeconds, at:new Date().toISOString()};
   settings.lastSession = ls;
+  if(rootSettings) rootSettings.lastSubj = SUBJ;
   try { localStorage.setItem(lsKey("sbj_lastSession"), JSON.stringify(ls)); } catch(e){}
   saveSettings();
 }
@@ -2297,9 +2304,10 @@ function persistLastSession(remote){
 // 홈 '이어서 풀기'로 이어 가는 세트의 진행 상황(푼 문제·결과·위치) 기록
 function trackSetProgress(remote){
   let ls = settings.lastSession;
-  if(!ls || !ls.queueIds || S.returnQuiz || S.quizBack !== "setupPage" || S.setRetry) return;
+  if(!ls || !ls.queueIds || S.returnQuiz || S.quizBack !== (ls.back || "setupPage") || S.setRetry) return;
   if(!S.queue || S.queue.length !== ls.queueIds.length || S.queue[0].id !== ls.queueIds[0]) return;
-  ls.log = S.setLog || {}; ls.qi = S.qi;
+  ls.log = S.setLog || {}; ls.qi = S.qi; ls.at = new Date().toISOString();
+  if(rootSettings) rootSettings.lastSubj = SUBJ;   // 첫 화면 '이어서 풀기'는 가장 최근에 풀던 과목
   persistLastSession(remote);
 }
 function getLastSession(){
@@ -2348,6 +2356,19 @@ function savedSetPos(ls, qs){
 function resumeLast(){
   let ls = getLastSession();
   if(!ls){ alert("이어서 풀 기록이 없습니다. 아래에서 범위를 골라 시작하세요."); return; }
+  if(ls.back){   // 오답·막판·별표에서 풀던 세트
+    let qs = savedSetQueue(ls);
+    if(!qs){ alert("이어서 풀 문제가 없습니다."); return; }
+    S.setupTimerEnabled = !!ls.timerEnabled; S.setupTimerSeconds = ls.timerSeconds || 30;
+    S.showSetupModal = false; settings.lastSession = ls;
+    S.queue = qs; S.returnQuiz = null; S.quizBack = ls.back; S.quizLabel = ls.label || "";
+    beginSet(qs, false);
+    let log = ls.log || {}; qs.forEach(q => { if(log[q.id]) S.setLog[q.id] = log[q.id]; });
+    ls.queueIds = qs.map(q => q.id); ls.log = S.setLog;
+    S.qi = savedSetPos(ls, qs);
+    loadQState(); S.screen = "quizPage"; render(); startTimerIfNeeded();
+    return;
+  }
   applySession(ls);
   S.homeType = ls.type; S.homeMode = ls.mode;   // 실제로 이어서 풀 때만 홈 선택도 맞춤
   let qs = savedSetQueue(ls);
@@ -2654,10 +2675,23 @@ async function chooseSubject(key, target){
   S.homeType = "ox"; S.homeMode = key === "sangbeop2026" ? "exam" : "unit";
   S.setupType = "ox"; S.testType = "ox"; S.testScope = "all"; S.openUnits = {};
   S.queue = []; S.qi = 0; S.returnQuiz = null;
-  S.screen = target || "home"; render();
+  S.screen = target && target !== "resume" ? target : "home"; render();
   await fetchBootstrap();
   if(subjCache[key]) subjCache[key] = null;
   if(currentUser && rootSettings && rootSettings.subjects){ rootSettings.lastSubj = key; saveSettings(); }
+  if(target === "resume" && SUBJ === key && S.screen === "home"){ if(resumeInfo()) resumeLast(); }
+}
+// 과목별 마지막 풀이 세트(서버 설정 → 기기 저장 순)
+function lastSessOf(k){
+  let ls = rootSettings && rootSettings.subjects && rootSettings.subjects[k] && rootSettings.subjects[k].lastSession;
+  if(!ls){ try { let v = localStorage.getItem(k && k !== "sangbeop2026" ? "sbj_lastSession_" + k : "sbj_lastSession"); ls = v ? JSON.parse(v) : null; } catch(e){} }
+  return ls && !ls.done ? ls : null;
+}
+function lastSessInfo(ls){
+  if(!ls.queueIds || !ls.queueIds.length) return ls.label || "";
+  let done = Object.keys(ls.log || {}).length;
+  if(done >= ls.queueIds.length) return "";
+  return `${ls.label || ""} · ${ls.queueIds.length}문제 중 ${done}문제 풀이`;
 }
 function lastSubjKey(){
   let k = rootSettings && rootSettings.lastSubj;
@@ -2690,7 +2724,10 @@ function subjectPage(){
     </div>
   </section>` : ''}
   ${last && SUBJ_ORDER.some(v=>v[0]===last) ? `<section class="section">
-    <button class="primary full" style="margin:0;padding:16px;font-size:16px" onclick="chooseSubject('${last}')">이어서: ${esc(subjName(last))}</button>
+    ${(() => { let ls = lastSessOf(last), info = ls ? lastSessInfo(ls) : "";
+      return info ? `<button class="primary full" style="margin:0;padding:16px;font-size:16px" onclick="chooseSubject('${last}','resume')">이어서 풀기: ${esc(subjName(last))}</button>
+      <div class="meta" style="margin:8px 4px 0">${esc(info)}</div>`
+      : `<button class="primary full" style="margin:0;padding:16px;font-size:16px" onclick="chooseSubject('${last}')">이어서: ${esc(subjName(last))}</button>`; })()}
   </section>` : ''}
   ${groups.map(g => `<section class="section">
     <div style="margin:4px 4px 8px"><b>${g}</b></div>
@@ -2954,9 +2991,9 @@ function beginSet(queue, retry){
 }
 function finishSet(){
   stopTimer();
-  if(S.setBack === "setupPage"){   // 세트를 끝까지 풀었으면 홈의 '이어서 풀기' 숨김
+  if(S.setBack === "setupPage" || ["wrongPage","finalPage","bookmarkPage"].includes(S.setBack)){   // 세트를 끝까지 풀었으면 '이어서 풀기' 숨김
     let ls = getLastSession();
-    if(ls && !ls.done){ ls.done = true; settings.lastSession = ls; try { localStorage.setItem(lsKey("sbj_lastSession"), JSON.stringify(ls)); } catch(e){} saveSettings(); }
+    if(ls && !ls.done && (ls.back || "setupPage") === S.setBack){ ls.done = true; settings.lastSession = ls; try { localStorage.setItem(lsKey("sbj_lastSession"), JSON.stringify(ls)); } catch(e){} saveSettings(); }
   }
   S.screen = "setResultPage";
   render();
