@@ -143,6 +143,20 @@ async function seedAll() {
   try { await importUserRecords('data/import/lkh_merge.json', 'import_lkh_v1'); } catch (e) { console.error('학습기록 가져오기 실패:', e.message); }
   try { await wipeSubjectRecords('이광희', 'civil', 'wipe_civil_lkh_v1'); } catch (e) { console.error('기록 삭제 실패:', e.message); }
   try { await moveDay('이광희', '2026-12-07', '2026-12-06', 'move_day_lkh_1207'); } catch (e) { console.error('날짜 이동 실패:', e.message); }
+  try { await importFinalChecks('data/import/lkh_final.json', 'import_final_lkh_v1'); } catch (e) { console.error('막판체크 가져오기 실패:', e.message); }
+}
+// 1회용: 다른 앱 백업의 막판체크를 해당 계정에 추가
+async function importFinalChecks(file, flag) {
+  const fp = path.join(__dirname, file);
+  if (!fs.existsSync(fp)) return;
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  const d = JSON.parse(fs.readFileSync(fp, 'utf8'));
+  const ex = await q(`SELECT 1 FROM users WHERE username = $1`, [d.username]);
+  if (!ex.rows[0]) return;
+  await q(`INSERT INTO user_finalcheck (username, question_id) SELECT $1, x FROM unnest($2::text[]) AS x ON CONFLICT DO NOTHING`, [d.username, d.finalChecks]);
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`막판체크 가져오기 완료: ${d.username} ${d.finalChecks.length}개`);
 }
 // 1회용: 학습일 기준 변경(새벽 3시) 전에 다음 날로 잡힌 기록을 전날로 옮김. 실제 그날(새벽 3시 이후)이 되면 실행하지 않음
 async function moveDay(u, from, to, flag) {

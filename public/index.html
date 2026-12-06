@@ -1608,19 +1608,6 @@ function onBankSearchInput(val){
 function noSubjPage(title, target){
   return topBar(title)+`<section class="title"><h1>${title}</h1><p>과목을 먼저 선택하세요.</p></section><section class="section">${subjChips(target)}</section>${bottom()}`;
 }
-function bookmarkPage(){
-  if(!SUBJ) return noSubjPage("북마크", "bookmarkPage");
-  let arr=bank.filter(q=>bookmarks.includes(q.id));
-  return topBar("북마크")+`<section class="title"><h1>북마크</h1><p>${esc(subjName(SUBJ))} · ${arr.length}문제</p></section><section class="section">${subjChips('bookmarkPage')}
-  ${arr.length?`<button class="primary full" style="margin:0 0 12px" onclick="startListQuiz(bank.filter(q=>bookmarks.includes(q.id)),'북마크','bookmarkPage')">북마크 문제 풀기</button>`:''}
-  ${arr.length?arr.map(q=>`<div class="listItem">
-    <span class="badge blue">${q.type==='ox'?'OX':'5지선다'}${q.meta&&q.meta.exam?' · '+esc(q.meta.exam):''}</span>
-    <p style="white-space:pre-wrap"><b>${esc(q.text.length>300?q.text.slice(0,300)+'…':q.text)}</b></p>
-    <small>정답: ${esc(q.noAnswer?'정답 없음':q.answer)}</small>
-  </div>`).join(''):`<div class="empty">북마크한 문제가 없습니다.</div>`}
-  </section>${bottom()}`;
-}
-
 function logoutUser(){
   if(!confirm("로그아웃 하시겠습니까?")) return;
   api('/api/auth/logout', { method: 'POST' }).catch(()=>{});
@@ -2171,11 +2158,17 @@ function wrongBase(cntFilter){
   let c = cntFilter === undefined ? S.wrongCnt : cntFilter;
   return bank.filter(q => isActiveWrong(q) && wrongCntOk(q, c));
 }
-// 현재 화면의 풀이 대상: 오답(+막판체크 섞기) / 막판체크(+오답 섞기)
+const POOL = {
+  wrong: {page: "wrongPage", title: "오답노트", noun: "오답"},
+  final: {page: "finalPage", title: "막판체크", noun: "막판체크", mixNoun: "별표", mixHas: q => bookmarks.includes(q.id), has: q => isFinal(q.id)},
+  book:  {page: "bookmarkPage", title: "별표", noun: "별표", mixNoun: "막판체크", mixHas: q => isFinal(q.id), has: q => bookmarks.includes(q.id)}
+};
+// 현재 화면의 풀이 대상: 오답 / 막판체크(+별표 섞기) / 별표(+막판체크 섞기)
 function poolBase(){
+  let c = POOL[S.poolKind] || POOL.wrong;
+  if(S.poolKind === "wrong") return bank.filter(q => isActiveWrong(q) && wrongCntOk(q, S.wrongCnt));
   let mix = P().mix;
-  if(S.poolKind === "final") return bank.filter(q => isFinal(q.id) || (mix && isActiveWrong(q) && wrongCntOk(q, S.wrongCnt)));
-  return bank.filter(q => (isActiveWrong(q) && wrongCntOk(q, S.wrongCnt)) || (mix && isFinal(q.id)));
+  return bank.filter(q => c.has(q) || (mix && c.mixHas(q)));
 }
 function poolSolveList(){
   let base = pickerBase("wrong", S.wrongType), p = P();
@@ -2190,47 +2183,46 @@ function setWrongOrder(o){ lsSet("bsj_wrongOrder", o); render(); }
 function poolTimer(){ return parseInt(lsGet("bsj_poolTimer", "0")) || 0; }
 function setPoolTimer(v){ lsSet("bsj_poolTimer", String(v)); render(); }
 function startPoolQuiz(){
-  let list = poolSolveList(), p = P();
+  let list = poolSolveList(), p = P(), c = POOL[S.poolKind];
   if(!list.length){ alert(p.mode === "all" ? "풀 문제가 없습니다." : (p.mode === "unit" ? "단원을 선택하세요." : "회차를 선택하세요.")); return; }
   let rnd = lsGet("bsj_wrongOrder", "seq") === "random";
   if(rnd) list = shuffleArray(list.slice());
-  let name = S.poolKind === "final" ? (p.mix ? "막판체크+오답" : "막판체크")
-    : (({"1":"1회 오답","2":"2회 오답","3":"3회 이상 오답"}[S.wrongCnt] || "오답") + (p.mix ? "+막판체크" : ""));
+  let name = S.poolKind === "wrong" ? ({"1":"1회 오답","2":"2회 오답","3":"3회 이상 오답"}[S.wrongCnt] || "오답")
+    : c.noun + (p.mix ? "+" + c.mixNoun : "");
   let L = p.sel.leaves;
   let scope = p.mode === "unit" ? (L.length <= 1 ? L.map(k=>k.split(" > ").slice(-1)[0]).join("") : `${L[0].split(" > ").slice(-1)[0]} 외 ${L.length-1}개`)
     : p.mode === "exam" ? `${p.sel.exams.length}개 회차` : "전체";
-  startListQuiz(list, `${name} · ${scope}${rnd ? " · 랜덤" : ""}`, S.poolKind === "final" ? "finalPage" : "wrongPage", poolTimer());
+  startListQuiz(list, `${name} · ${scope}${rnd ? " · 랜덤" : ""}`, c.page, poolTimer());
 }
 function wrongPage(){ S.poolKind = "wrong"; return poolPage(); }
 function finalPage(){ S.poolKind = "final"; return poolPage(); }
+function bookmarkPage(){ S.poolKind = "book"; return poolPage(); }
 function poolPage(){
-  let kind = S.poolKind, isW = kind === "wrong", title = isW ? "오답노트" : "막판체크", target = isW ? "wrongPage" : "finalPage";
-  if(!SUBJ) return noSubjPage(title, target);
+  let kind = S.poolKind, isW = kind === "wrong", c = POOL[kind];
+  if(!SUBJ) return noSubjPage(c.title, c.page);
   let p = P();
   let typeOk = q => S.wrongType === "all" || q.type === S.wrongType;
   let typed = wrongBase("all").filter(typeOk);
   let c1 = typed.filter(q => st(q.id).wrong === 1).length, c2 = typed.filter(q => st(q.id).wrong === 2).length, c3 = typed.filter(q => st(q.id).wrong >= 3).length;
-  let finals = bank.filter(q => isFinal(q.id) && typeOk(q)).length;
   let n = gradThreshold();
   let grads = bank.filter(q => st(q.id).wrong > 0 && isGraduated(q.id)).length;
   let box = (k, label, v) => `<button class="wrongCnt ${S.wrongCnt===k?'on':''}" onclick="setWrongCnt('${k}')"><small>${label}</small><b>${v}</b></button>`;
-  let showCnt = isW || p.mix;
-  let modes = [["all", isW ? "전체 오답" : "전체"],["unit","단원별"]].concat(hasExams() ? [["exam","회차별"]] : []);
+  let modes = [["all", "전체"],["unit","단원별"]].concat(hasExams() ? [["exam","회차별"]] : []);
   let list = poolSolveList();
   let rnd = lsGet("bsj_wrongOrder", "seq") === "random", tsec = poolTimer();
+  let own = isW ? 0 : bank.filter(q => c.has(q) && typeOk(q)).length, other = isW ? 0 : bank.filter(q => c.mixHas(q) && typeOk(q)).length;
   let head = isW
-    ? `${S.showGraduated?'졸업한 문제':'남은 오답'} ${typed.length}문제 · 막판체크 ${finals}문제${n?` · 졸업 ${grads}문제 (연속 ${n}회 정답 시 졸업)`:''}`
-    : `막판체크 ${finals}문제 · 남은 오답 ${typed.length}문제 · 문제 화면의 🚩막판 버튼(키보드 F)으로 담습니다`;
-  return topBar(title)+`<section class="title" style="padding-bottom:0">${subjChips(target)}</section><section class="title"><h1>${title} · ${esc(subjName(SUBJ))}</h1>
+    ? `${S.showGraduated?'졸업한 문제':'남은 오답'} ${typed.length}문제${n?` · 졸업 ${grads}문제 (연속 ${n}회 정답 시 졸업)`:''} · 횟수 칸을 누르면 그 횟수 오답만 골라 풉니다`
+    : `${c.noun} ${own}문제${kind==='final'?' · 문제 화면의 막판 버튼(키보드 F)으로 담습니다':' · 문제 화면의 ☆(키보드 S)로 담습니다'}`;
+  return topBar(c.title)+`<section class="title" style="padding-bottom:0">${subjChips(c.page)}</section><section class="title"><h1>${c.title} · ${esc(subjName(SUBJ))}</h1>
     <p>${head}</p></section>
   <section class="section">
     <div class="segmentedControl" style="margin:0 0 10px;${hasMcq()?'':'display:none'}">
       ${[["all","전체"],["ox","OX"],["mcq","5지선다"]].map(([k,nm])=>`<button class="${S.wrongType===k?'active':''}" onclick="S.wrongType='${k}';P().sel=newSel();render()">${nm}</button>`).join('')}
     </div>
-    <label class="mixRow"><input type="checkbox" ${p.mix?'checked':''} onchange="togglePoolMix()"> ${isW ? `막판체크 문제도 섞어 풀기 <small>(${finals}문제)</small>` : `오답 문제도 섞어 풀기 <small>(${typed.length}문제)</small>`}</label>
-    ${showCnt ? `<div class="wrongCnts">${box("1","1회 오답",c1)}${box("2","2회 오답",c2)}${box("3","3회 이상",c3)}</div>
-    ${!isW ? `<p class="meta" style="margin:-6px 0 10px">횟수 칸을 누르면 섞는 오답을 그 횟수로 좁힙니다</p>` : `<p class="meta" style="margin:-6px 0 10px">횟수 칸을 누르면 그 횟수 오답만 골라 풉니다</p>`}
-    ${n ? `<button class="secondary full" style="margin:0 0 12px" onclick="S.showGraduated=!S.showGraduated;P().sel=newSel();render()">${S.showGraduated?'남은 오답 보기':'졸업한 문제 보기'}</button>` : ''}` : ''}
+    ${isW ? `<div class="wrongCnts">${box("1","1회 오답",c1)}${box("2","2회 오답",c2)}${box("3","3회 이상",c3)}</div>
+    ${n ? `<button class="secondary full" style="margin:0 0 12px" onclick="S.showGraduated=!S.showGraduated;P().sel=newSel();render()">${S.showGraduated?'남은 오답 보기':'졸업한 문제 보기'}</button>` : ''}`
+    : `<label class="mixRow"><input type="checkbox" ${p.mix?'checked':''} onchange="togglePoolMix()"> ${c.mixNoun} 문제도 섞어 풀기 <small>(${other}문제, 겹치는 문제는 한 번만)</small></label>`}
     <div class="segmentedControl" style="margin:4px 0 10px">
       ${modes.map(([k,nm])=>`<button class="${p.mode===k?'active':''}" onclick="setPoolMode('${k}')">${nm}</button>`).join('')}
     </div>
@@ -2246,13 +2238,13 @@ function poolPage(){
       </div>
       ${tsec ? `<select onchange="setPoolTimer(this.value)">${[10,15,20,30,45,60,90,120].map(v=>`<option value="${v}" ${v===tsec?'selected':''}>문제당 ${v}초</option>`).join('')}</select>` : ''}
     </div>
-    <button class="primary full" style="margin-top:10px" onclick="startPoolQuiz()" ${list.length?'':'disabled'}>${isW?'오답':'막판체크'} 문제 풀기 (${list.length}문제)</button>
-    <button class="secondary full" style="margin-top:8px" onclick="go('wrongListPage')">${isW?'오답':'막판체크'} 문제 보기 →</button>
+    <button class="primary full" style="margin-top:10px" onclick="startPoolQuiz()" ${list.length?'':'disabled'}>${c.noun}${p.mix&&!isW?'+'+c.mixNoun:''} 문제 풀기 (${list.length}문제)</button>
+    <button class="secondary full" style="margin-top:8px" onclick="go('wrongListPage')">${c.noun} 문제 보기 →</button>
   </section>${bottom()}`;
 }
 function wrongListPage(){
-  let isW = S.poolKind !== "final", back = isW ? "wrongPage" : "finalPage";
-  if(!SUBJ) return noSubjPage(isW ? "오답노트" : "막판체크", back);
+  let isW = S.poolKind === "wrong", c = POOL[S.poolKind] || POOL.wrong;
+  if(!SUBJ) return noSubjPage(c.title, c.page);
   let arr = poolBase().filter(q => S.wrongType === "all" || q.type === S.wrongType);
   let idx = bankIndex();
   let sortK = S.wrongSort || "unit";
@@ -2260,32 +2252,30 @@ function wrongListPage(){
   let cntChip = (k, label) => `<button class="${(S.wrongCnt||'all')===k?'active':''}" onclick="S.wrongCnt='${k}';render()">${label}</button>`;
   let lastTop = null;
   let items = arr.map(q => {
-    let t = st(q.id), path = (q.categoryPath||[]), top = path[0] || "기본단원";
+    let t = st(q.id), path = (q.categoryPath||[]), top = path[0] || "기본단원", bk = bookmarks.includes(q.id);
     let head = sortK === "unit" && top !== lastTop ? `<div class="wrongUnitHead">${esc(top)}</div>` : "";
     lastTop = top;
     return head + `<div class="listItem clickable" onclick="openQPopup('${esc(q.id)}')">
     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;align-items:center">
       ${t.wrong>0?`<span class="badge red">오답 ${t.wrong}회</span>`:''}
-      ${isFinal(q.id)?`<span class="badge" style="background:#fff4d6;color:#8a5a00">🚩 막판</span>`:''}
       ${hasMcq()?`<span class="badge gray">${q.type==='ox'?'OX':'5지선다'}</span>`:''}
       ${q.meta&&q.meta.exam?`<span class="badge gray">${esc(q.meta.exam)}</span>`:''}
       ${isGraduated(q.id)&&t.wrong>0?`<span class="badge good">졸업</span>`:''}
       ${notes[q.id]?`<span class="badge blue">메모</span>`:''}
-      <span style="margin-left:auto" onclick="event.stopPropagation()">${finalBtn(q.id)}</span>
+      <span style="margin-left:auto;display:flex;align-items:center" onclick="event.stopPropagation()">${finalBtn(q.id)}<button class="starBtn ${bk?'on':''}" style="font-size:24px;min-height:36px" onclick="toggleBook('${esc(q.id)}')" aria-label="별표">${bk?'★':'☆'}</button></span>
     </div>
     <small style="color:#777">${esc(path.slice(1).join(" > ") || top)}</small>
     <p style="white-space:pre-wrap;margin:6px 0"><b>${esc(q.text.length>220?q.text.slice(0,220)+'…':q.text)}</b></p>
     <small>풀이 ${t.attempts}회 · 오답 ${t.wrong}회 · 연속 정답 ${t.streak||0}회</small>
   </div>`;}).join('');
-  let showCnt = isW || P().mix;
-  return topBar(isW ? "오답 문제 보기" : "막판체크 문제 보기", back)+`<section class="title"><h1>${isW?'오답':'막판체크'} 문제 · ${esc(subjName(SUBJ))}</h1><p>${arr.length}문제${P().mix?(isW?' (막판체크 포함)':' (오답 포함)'):''} · 문제를 누르면 정답·해설이 열립니다</p></section>
+  return topBar(c.noun + " 문제 보기", c.page)+`<section class="title"><h1>${c.noun} 문제 · ${esc(subjName(SUBJ))}</h1><p>${arr.length}문제${!isW&&P().mix?` (${c.mixNoun} 포함)`:''} · 문제를 누르면 정답·해설이 열립니다</p></section>
   <section class="section">
     <div class="segmentedControl" style="margin:0 0 8px">
       <button class="${sortK==='unit'?'active':''}" onclick="S.wrongSort='unit';render()">단원순</button>
       <button class="${sortK==='cnt'?'active':''}" onclick="S.wrongSort='cnt';render()">오답 많은 순</button>
     </div>
-    ${showCnt ? `<div class="segmentedControl" style="margin:0 0 12px">${cntChip("all","전체")}${cntChip("1","1회")}${cntChip("2","2회")}${cntChip("3","3회 이상")}</div>` : ''}
-    ${items || `<div class="empty">${isW?'오답이':'막판체크한 문제가'} 없습니다.</div>`}
+    ${isW ? `<div class="segmentedControl" style="margin:0 0 12px">${cntChip("all","전체")}${cntChip("1","1회")}${cntChip("2","2회")}${cntChip("3","3회 이상")}</div>` : ''}
+    ${items || `<div class="empty">${c.noun} 문제가 없습니다.</div>`}
   </section>${bottom()}${S.qPopup ? qPopupView() : ''}`;
 }
 
@@ -2537,8 +2527,8 @@ function topBar(t, b="home"){
   return `<header class="top"><button class="back" aria-label="뒤로" onclick="go('${b}')" style="display:flex;align-items:center">${ICON.back.replace('<svg ','<svg width="22" height="22" ')}</button><b>${esc(t)}</b><span style="width:38px"></span></header>`;
 }
 function bottom(){
-  let tabs = [["subjectPage","home","홈"],["testSetupPage","test","테스트"],["bankPage","bank","문제은행"],["wrongPage","wrong","오답"],["finalPage","flag","막판"],["bookmarkPage","star","북마크"],["settingsPage","gear","설정"]];
-  return `<nav class="bottom">${tabs.map(([sc,ic,label])=>`<button class="${(S.screen===sc||(sc==='subjectPage'&&S.screen==='home')||(S.screen==='wrongListPage'&&sc===(S.poolKind==='final'?'finalPage':'wrongPage')))?'on':''}" onclick="go('${sc}')" aria-label="${label}">${ICON[ic]}<small>${label}</small></button>`).join('')}</nav>`;
+  let tabs = [["subjectPage","home","홈"],["testSetupPage","test","테스트"],["bankPage","bank","문제은행"],["wrongPage","wrong","오답"],["finalPage","flag","막판"],["bookmarkPage","star","별표"],["settingsPage","gear","설정"]];
+  return `<nav class="bottom">${tabs.map(([sc,ic,label])=>`<button class="${(S.screen===sc||(sc==='subjectPage'&&S.screen==='home')||(S.screen==='wrongListPage'&&sc===(POOL[S.poolKind]||POOL.wrong).page))?'on':''}" onclick="go('${sc}')" aria-label="${label}">${ICON[ic]}<small>${label}</small></button>`).join('')}</nav>`;
 }
 
 // ===== v6: 관리자 모드 · 풀이 설정 한 줄 =====
