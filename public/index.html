@@ -1086,7 +1086,7 @@ function explainHtml(q){
 }
 function srcLine(q){
   let s = q.meta && q.meta.source;
-  let also = q.meta && q.meta.alsoIn && q.meta.alsoIn.length ? `<div class="srcLine">같은 지문 출제: ${esc(q.meta.alsoIn.join(' / '))}</div>` : "";
+  let also = q.meta && q.meta.alsoIn && q.meta.alsoIn.length ? `<div class="srcLine">같은 내용 출제: ${esc(q.meta.alsoIn.join(' / '))}</div>` : "";
   return (s ? `<div class="srcLine">출처: ${esc(s)}</div>` : "") + also;
 }
 function linkedOx(mcqId){ return (allBank.length ? allBank : bank).filter(x => x.type === "ox" && x.meta && x.meta.link === mcqId && !x.meta.userHidden); }
