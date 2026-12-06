@@ -920,7 +920,7 @@ function addQuestionModal(){
 
 function openEdit(id){
   if(!requireLogin("문제 수정")) return;
-  let q=bank.find(x=>x.id===id) || (S.queue||[]).find(x=>x.id===id);
+  let q=bank.find(x=>x.id===id) || allBank.find(x=>x.id===id) || (S.queue||[]).find(x=>x.id===id);
   if(!q) return;
   S.editingId=id;
   S.editDraft={ ...q, choices:[...(q.choices||[])], brief: String((q.meta&&q.meta.brief)||""), _brief0: String((q.meta&&q.meta.brief)||"") };
@@ -948,6 +948,26 @@ async function saveEdit(){
   } catch(e){
     alert("수정 실패: " + e.message);
   }
+}
+async function setHidden(id, hide){
+  if(!requireLogin("문제 숨기기")) return;
+  if(hide && !confirm("이 문제를 숨기시겠습니까?\n모든 사용자의 문제 풀이·목록에서 빠집니다. (문제은행 '숨긴 문제'에서 다시 해제할 수 있습니다)")) return;
+  try {
+    const r = await api(`/api/question/${encodeURIComponent(id)}`, { method:'PUT', body: JSON.stringify({ hidden: !!hide }) });
+    let nq = prepQ(r.question);
+    allBank = allBank.map(x => x.id === id ? Object.assign(x, nq) : x);
+    if(!allBank.some(x => x.id === id)) allBank.push(nq);
+    bank = allBank.filter(x => !(x.meta && (x.meta.hidden || x.meta.dupOf)));
+    if(hide){
+      S.editingId = null; S.editDraft = null;
+      if(S.screen === "quizPage" && S.queue && S.queue[S.qi] && S.queue[S.qi].id === id){
+        S.queue.splice(S.qi, 1); S.selected=[]; S.submitted=false; S.retryPrompt=false; S.retrying=false;
+        if(S.qi >= S.queue.length){ if(S.queue.length) finishSet(); else go("home"); return; }
+        render(); startTimerIfNeeded(); return;
+      }
+    } else { S.editingId = null; S.editDraft = null; }
+    render();
+  } catch(e){ alert((hide?"숨기기":"숨김 해제")+" 실패: " + e.message); }
 }
 async function deleteQuestion(id){
   if(!requireLogin("문제 삭제")) return;
@@ -984,6 +1004,9 @@ function editForm(){
     <div class="row" style="margin-top:10px">
       <button class="primary" onclick="saveEdit()">저장</button>
       <button class="secondary" onclick="closeEdit()">취소</button>
+      ${d.meta && d.meta.hidden
+        ? `<button class="secondary" onclick="setHidden('${esc(d.id)}', false)">숨김 해제</button>`
+        : `<button class="secondary" style="color:#c0392b;border-color:#e6b8b3" onclick="setHidden('${esc(d.id)}', true)">문제 숨기기</button>`}
     </div>
   </div>`;
 }
@@ -1066,7 +1089,7 @@ function srcLine(q){
   let also = q.meta && q.meta.alsoIn && q.meta.alsoIn.length ? `<div class="srcLine">같은 지문 출제: ${esc(q.meta.alsoIn.join(' / '))}</div>` : "";
   return (s ? `<div class="srcLine">출처: ${esc(s)}</div>` : "") + also;
 }
-function linkedOx(mcqId){ return (allBank.length ? allBank : bank).filter(x => x.type === "ox" && x.meta && x.meta.link === mcqId); }
+function linkedOx(mcqId){ return (allBank.length ? allBank : bank).filter(x => x.type === "ox" && x.meta && x.meta.link === mcqId && !x.meta.userHidden); }
 function kstToday(){ return new Date(Date.now() + 9*3600*1000).toISOString().slice(0,10); }
 function isGraduated(id){ let t = st(id), n = gradThreshold(); return n > 0 && t.wrong > 0 && (t.streak||0) >= n; }
 
@@ -1854,7 +1877,8 @@ function bankTopUnits(){
 function getFilteredBankQuestions(){
   let F = S.bankF;
   let idx = bankIndex();
-  let qList = bank.filter(q=>{
+  let src = F.only === "hidden" ? allBank.filter(q => q.meta && q.meta.userHidden) : bank;
+  let qList = src.filter(q=>{
     let m = q.meta || {};
     if(S.bankType !== "all" && q.type !== S.bankType) return false;
     if(F.src === "변시" && m.examType !== "변시") return false;
@@ -1941,7 +1965,7 @@ function bankPage(){
       <label>정렬${sel('sort', [["toc","목차순"],["exam","회차순(오래된 순)"],["examDesc","회차순(최신 순)"],["wrong","오답 많은 순"],["rate","정답률 낮은 순"],["edited","최근 수정 순"]], F.sort)}</label>
       <label>대단원${sel('p1', [["","전체 대단원"],...Object.keys(tree).map(k=>[k,k])], F.p1)}</label>
       <label>중단원${sel('p2', [["","전체 중단원"],...p2opts.map(k=>[k,k])], F.p2)}</label>
-      <label style="grid-column:1/-1">보기${sel('only', [["","전체 문제"],["edited","수정된 문제만"],["wrong","틀린 적 있는 문제"],["unsolved","안 푼 문제"],["bookmark","북마크한 문제"],["nopending","해설 없는 문제"],["review","AI 해설 검토 필요"]], F.only)}</label>
+      <label style="grid-column:1/-1">보기${sel('only', [["","전체 문제"],["edited","수정된 문제만"],["wrong","틀린 적 있는 문제"],["unsolved","안 푼 문제"],["bookmark","북마크한 문제"],["nopending","해설 없는 문제"],["review","AI 해설 검토 필요"],["hidden","숨긴 문제"]], F.only)}</label>
     </div>
     ${(F.src||F.p1||F.p2||F.only||S.search||F.sort!=='toc') ? `<button class="badge btn" style="margin-bottom:10px" onclick="S.bankF={src:'',p1:'',p2:'',only:'',sort:'toc'};S.search='';S.bankLimit=100;render()">↺ 조건 초기화</button>` : ''}
     <div id="bankListContainer">

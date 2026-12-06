@@ -328,6 +328,10 @@ app.put('/api/question/:id', requireAuth, wrap(async (req, res) => {
     delete meta.aiBrief; delete meta.review;
     meta.briefEdited = true;
   }
+  if (x.hidden !== undefined) {
+    if (x.hidden) { meta.hidden = true; meta.userHidden = true; }
+    else { delete meta.hidden; delete meta.userHidden; }
+  }
   const u = await q(`UPDATE questions SET text = $1, answer = $2, explanation = $3, choices = $4, updated_by = $5, updated_at = $6, meta = $7 WHERE id = $8 RETURNING *`,
     [text, answer, explanation, choices, req.user, now, JSON.stringify(meta), id]);
   res.json({ success: true, question: rowToQuestion(u.rows[0]) });
