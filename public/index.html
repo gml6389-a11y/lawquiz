@@ -466,7 +466,7 @@ let S = {
   quizLabel: "", quizBack: "setupPage", returnQuiz: null,
   testType: "ox", testScope: "all", testExam: null, testOrder: "random",
   bankType: "all", bankLimit: 100,
-  wrongType: "all", showGraduated: false, wrongCnt: "all", wrongMode: "all", wrongSel: null, wrongSort: "unit",
+  wrongType: "all", showGraduated: false, wrongCnt: "all", wrongMode: "all", wrongSel: null, wrongSort: "unit", wrongOrder: (()=>{ try{ return localStorage.getItem("bsj_wrongOrder") || "seq"; }catch(e){ return "seq"; } })(),
   authMode: "login", authPassword2: "",
   sel: newSel(), testSel: newSel(), keyList: [], openUnits: {},
   bankF: {src:"", p1:"", p2:"", only:"", sort:"toc"}, qPopup: null, showSetupModal: false, explainOpen: {}, showSetupPopup: false,
@@ -2147,6 +2147,7 @@ function wrongSolveList(){
   return base;
 }
 function setWrongCnt(c){ S.wrongCnt = S.wrongCnt === c ? "all" : c; S.wrongSel = newSel(); render(); }
+function setWrongOrder(o){ S.wrongOrder = o; try{ localStorage.setItem("bsj_wrongOrder", o); }catch(e){} render(); }
 function setWrongMode(m){ S.wrongMode = m; S.wrongSel = newSel(); render(); }
 function startWrongQuiz(){
   let list = wrongSolveList();
@@ -2154,7 +2155,8 @@ function startWrongQuiz(){
   let cntName = {"1":"1회 오답","2":"2회 오답","3":"3회 이상 오답"}[S.wrongCnt] || "오답";
   let scope = S.wrongMode === "unit" ? (S.wrongSel.leaves.length <= 1 ? S.wrongSel.leaves.map(k=>k.split(" > ").slice(-1)[0]).join("") : `${S.wrongSel.leaves[0].split(" > ").slice(-1)[0]} 외 ${S.wrongSel.leaves.length-1}개`)
     : S.wrongMode === "exam" ? `${S.wrongSel.exams.length}개 회차` : "전체";
-  startListQuiz(list, `${cntName} · ${scope}`, "wrongPage");
+  if(S.wrongOrder === "random") list = shuffleArray(list.slice());
+  startListQuiz(list, `${cntName} · ${scope}${S.wrongOrder === "random" ? " · 랜덤" : ""}`, "wrongPage");
 }
 function wrongPage(){
   if(!SUBJ) return noSubjPage("오답노트", "wrongPage");
@@ -2178,7 +2180,11 @@ function wrongPage(){
       ${modes.map(([k,nm])=>`<button class="${S.wrongMode===k?'active':''}" onclick="setWrongMode('${k}')">${nm}</button>`).join('')}
     </div>
     ${S.wrongMode === "unit" ? renderUnitPicker("wrong", S.wrongType) : S.wrongMode === "exam" ? renderExamPicker("wrong", S.wrongType) : ''}
-    <button class="primary full" style="margin-top:12px" onclick="startWrongQuiz()" ${list.length?'':'disabled'}>오답 문제 풀기 (${list.length}문제)</button>
+    <div class="segmentedControl" style="margin:12px 0 0">
+      <button class="${S.wrongOrder!=='random'?'active':''}" onclick="setWrongOrder('seq')">순서대로 풀기</button>
+      <button class="${S.wrongOrder==='random'?'active':''}" onclick="setWrongOrder('random')">랜덤 풀기</button>
+    </div>
+    <button class="primary full" style="margin-top:10px" onclick="startWrongQuiz()" ${list.length?'':'disabled'}>오답 문제 풀기 (${list.length}문제)</button>
     <button class="secondary full" style="margin-top:8px" onclick="go('wrongListPage')">오답 문제 보기 →</button>
   </section>${bottom()}`;
 }
