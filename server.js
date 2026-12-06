@@ -237,8 +237,9 @@ async function seedQuestions(sj) {
 }
 
 // ---------- 도우미 ----------
+// 학습일 기준: 한국시간 새벽 3시에 하루가 바뀜(KST-3h = UTC+6h)
 function kstDay(d = new Date()) {
-  return new Date(d.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  return new Date(d.getTime() + 6 * 3600 * 1000).toISOString().slice(0, 10);
 }
 function sendJson(req, res, obj) {
   const body = Buffer.from(JSON.stringify(obj));

@@ -1159,7 +1159,8 @@ function srcLine(q){
   return (s ? `<div class="srcLine">출처: ${esc(s)}</div>` : "") + also;
 }
 function linkedOx(mcqId){ return (allBank.length ? allBank : bank).filter(x => x.type === "ox" && x.meta && x.meta.link === mcqId && !x.meta.userHidden); }
-function kstToday(){ return new Date(Date.now() + 9*3600*1000).toISOString().slice(0,10); }
+// 학습일 기준: 한국시간 새벽 3시에 하루가 바뀜
+function kstToday(){ return new Date(Date.now() + 6*3600*1000).toISOString().slice(0,10); }
 function isGraduated(id){ let t = st(id), n = gradThreshold(); return n > 0 && t.wrong > 0 && (t.streak||0) >= n; }
 
 // 풀이 결과를 화면용 통계에 즉시 반영
@@ -1881,7 +1882,7 @@ function settingsPage(){
     </div>
 
     <div class="card">
-      <b>오늘의 학습</b> <span class="meta">(${kstToday()} · 한국시간 기준)</span>
+      <b>오늘의 학습</b> <span class="meta">(${kstToday()} · 새벽 3시 기준)</span>
       <div class="stats" style="margin-top:10px">
         <div class="stat"><b>${td.attempts}</b><span>푼 문제</span></div>
         <div class="stat"><b>${td.correct}</b><span>맞힌 문제</span></div>
