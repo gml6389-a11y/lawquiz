@@ -139,6 +139,36 @@ async function seedAll() {
     try { await seedQuestions(sj); } catch (e) { console.error(`[${sj.name}] 반영 실패:`, e.message); }
   }
   await migrateLinkedStats();
+  try { await importUserRecords('data/import/lkh_merge.json', 'import_lkh_v1'); } catch (e) { console.error('학습기록 가져오기 실패:', e.message); }
+}
+// 1회용: 다른 앱 백업을 병합한 학습기록으로 해당 계정 기록 대체(문항별 기록은 덮어쓰기, 북마크는 교체, 날짜별 집계는 더하기)
+async function importUserRecords(file, flag) {
+  const fp = path.join(__dirname, file);
+  if (!fs.existsSync(fp)) return;
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  const d = JSON.parse(fs.readFileSync(fp, 'utf8'));
+  const u = d.username;
+  const ex = await q(`SELECT 1 FROM users WHERE username = $1`, [u]);
+  if (!ex.rows[0]) { console.log(`학습기록 가져오기 보류: 계정 ${u} 없음`); return; }
+  const ids = Object.keys(d.stats), S = ids.map(k => d.stats[k]);
+  await q(`INSERT INTO user_stats (username, question_id, attempts, correct, wrong, last, streak)
+    SELECT $1, t.id, t.a, t.c, t.w, t.l, t.s FROM unnest($2::text[], $3::int[], $4::int[], $5::int[], $6::text[], $7::int[]) AS t(id, a, c, w, l, s)
+    ON CONFLICT (username, question_id) DO UPDATE SET attempts = EXCLUDED.attempts, correct = EXCLUDED.correct,
+      wrong = EXCLUDED.wrong, last = EXCLUDED.last, streak = EXCLUDED.streak`,
+    [u, ids, S.map(x => x.attempts | 0), S.map(x => x.correct | 0), S.map(x => x.wrong | 0), S.map(x => String(x.last || '')), S.map(x => x.streak | 0)]);
+  await q(`DELETE FROM user_bookmarks WHERE username = $1`, [u]);
+  await q(`INSERT INTO user_bookmarks (username, question_id) SELECT $1, x FROM unnest($2::text[]) AS x ON CONFLICT DO NOTHING`, [u, d.bookmarks]);
+  await q(`INSERT INTO user_daily (username, day, attempts, correct)
+    SELECT $1, t.d, t.a, t.c FROM unnest($2::text[], $3::int[], $4::int[]) AS t(d, a, c)
+    ON CONFLICT (username, day) DO UPDATE SET attempts = user_daily.attempts + EXCLUDED.attempts, correct = user_daily.correct + EXCLUDED.correct`,
+    [u, d.daily.map(x => x.day), d.daily.map(x => x.attempts), d.daily.map(x => x.correct)]);
+  await q(`INSERT INTO user_daily_subj (username, day, subj, attempts, correct)
+    SELECT $1, t.d, t.s, t.a, t.c FROM unnest($2::text[], $3::text[], $4::int[], $5::int[]) AS t(d, s, a, c)
+    ON CONFLICT (username, day, subj) DO UPDATE SET attempts = user_daily_subj.attempts + EXCLUDED.attempts, correct = user_daily_subj.correct + EXCLUDED.correct`,
+    [u, d.dailySubj.map(x => x.day), d.dailySubj.map(x => x.subj), d.dailySubj.map(x => x.attempts), d.dailySubj.map(x => x.correct)]);
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`학습기록 가져오기 완료: ${u} 문항 ${ids.length}, 북마크 ${d.bookmarks.length}`);
 }
 // 최초 1회: 상법(기말) 풀이 기록을 연결된 상법(변시) 지문에 복사
 async function migrateLinkedStats() {
