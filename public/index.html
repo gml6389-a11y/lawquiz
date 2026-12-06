@@ -1685,9 +1685,19 @@ function digitsOnly(el, field){ el.value = el.value.replace(/\D/g,'').slice(0,6)
 
 function resumeIndex(allArr){
   let key = scopeKey();
-  let lastId = settings.lastId[key];
-  let lastIdx = lastId ? allArr.findIndex(q=>q.id===lastId) : -1;
-  return lastIdx < 0 ? 0 : lastIdx + 1;   // 마지막으로 푼 문제의 다음부터
+  // 1) 이 범위에서 마지막으로 푼 문제 다음부터 (출처 필터 도입 전 기록도 함께 확인)
+  for(let k of [key, key.replace(/\|(변시|모의)$/, "")]){
+    let lastId = settings.lastId[k]; if(!lastId) continue;
+    let i = allArr.findIndex(q => q.id === lastId);
+    if(i < 0){   // 마지막 문제가 숨김·중복 정리로 빠졌으면 대표 지문 위치로
+      let lq = (allBank||[]).find(q => q.id === lastId), rep = lq && lq.meta && lq.meta.dupOf;
+      if(rep) i = allArr.findIndex(q => q.id === rep);
+    }
+    if(i >= 0) return i + 1;
+  }
+  // 2) 기록을 못 찾으면 아직 안 푼 첫 문제부터
+  let u = allArr.findIndex(q => !(st(q.id).attempts > 0));
+  return u < 0 ? 0 : u;
 }
 // 이번 세트 후보 문제
 function setupCandidates(){
