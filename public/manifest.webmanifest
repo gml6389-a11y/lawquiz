@@ -1,0 +1,12 @@
+{
+  "name": "변시짱",
+  "short_name": "변시짱",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#1C2E4A",
+  "theme_color": "#1C2E4A",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
