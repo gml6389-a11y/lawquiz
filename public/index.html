@@ -2040,7 +2040,7 @@ function applySession(ls){
 }
 // 홈 화면에 보여 줄 이어서 풀기 정보
 function resumeInfo(){
-  let ls = getLastSession(); if(!ls || !bank.length) return null;
+  let ls = getLastSession(); if(!ls || ls.done || !bank.length) return null;
   let keep = {type:S.setupType, mode:S.setupMode, sel:S.sel, lm:S.learnMode, cnt:S.setupCount, te:S.setupTimerEnabled, ts:S.setupTimerSeconds};
   applySession(ls);
   let c = setupCandidates();
@@ -2562,6 +2562,10 @@ function beginSet(queue, retry){
 }
 function finishSet(){
   stopTimer();
+  if(S.setBack === "setupPage"){   // 세트를 끝까지 풀었으면 홈의 '이어서 풀기' 숨김
+    let ls = getLastSession();
+    if(ls && !ls.done){ ls.done = true; settings.lastSession = ls; try { localStorage.setItem("sbj_lastSession", JSON.stringify(ls)); } catch(e){} saveSettings(); }
+  }
   S.screen = "setResultPage";
   render();
   window.scrollTo && window.scrollTo(0,0);
