@@ -3096,7 +3096,7 @@ async function exportStudyJson(){
   let d;
   try { d = await fetchAllStudy(); } catch(e){ alert("학습기록을 불러오지 못했습니다: " + e.message); return; }
   let data = {app:"all", kind:"study", version:2, user:currentUser||null, exportedAt:new Date().toISOString(),
-    stats:d.stats||{}, bookmarks:d.bookmarks||[], notes:d.notes||{}, daily:d.daily||[], dailySubj:d.dailySubj||[], settings:d.settings||settings};
+    stats:d.stats||{}, bookmarks:d.bookmarks||[], finalChecks:d.finalChecks||[], notes:d.notes||{}, daily:d.daily||[], dailySubj:d.dailySubj||[], settings:d.settings||settings};
   downloadFile(`변시짱_학습기록백업_${currentUser||'guest'}_${stamp()}.json`, JSON.stringify(data, null, 1), "application/json");
 }
 function exportBank(){
