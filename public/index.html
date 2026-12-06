@@ -655,7 +655,7 @@ function updateTimerUI(){
   let box = document.getElementById("timerBox");
   if(el) el.innerText = `${S.timeLeft}초`;
   if(bar) bar.style.width = timerPct() + "%";
-  if(btn) btn.innerText = S.timerPaused ? "▶ 계속" : "❚❚ 일시정지";
+  if(btn) btn.innerHTML = (S.timerPaused ? "▶ 계속" : "❚❚ 일시정지") + '<span class="kbdHint" style="margin-left:6px">P</span>';
   if(box) box.classList.toggle("paused", !!S.timerPaused);
 }
 
@@ -1244,7 +1244,7 @@ function quizPage(){
         <span style="font-size:12px;font-weight:700;color:#9b2a2a">제한시간</span>
         <span style="display:flex;align-items:center;gap:8px">
           <span id="timerDisplay" class="timerText">${S.timeLeft}초</span>
-          <button id="timerPauseBtn" class="timerPause" onclick="toggleTimerPause()">${S.timerPaused?'▶ 계속':'❚❚ 일시정지'}</button>
+          <button id="timerPauseBtn" class="timerPause" onclick="toggleTimerPause()" title="키보드 P">${S.timerPaused?'▶ 계속':'❚❚ 일시정지'}<span class="kbdHint" style="margin-left:6px">P</span></button>
         </span>
       </div>
       <div class="timerProgress">
@@ -2506,6 +2506,7 @@ document.addEventListener("keydown", function(e){
   let k = e.key;
   if(S.screen === "quizPage"){
     let q = S.queue && S.queue[S.qi]; if(!q) return;
+    if((k === "p" || k === "P" || k === "ㅔ") && S.setupTimerEnabled && !S.submitted){ e.preventDefault(); toggleTimerPause(); return; }
     if(k === " " || k === "Spacebar"){
       if(S.submitted && !S.retryPrompt){ e.preventDefault(); nextQ(); }
       else if(!S.submitted && q.type !== "ox" && S.selected && S.selected.length){ e.preventDefault(); submitQ(); }
