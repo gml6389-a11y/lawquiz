@@ -1809,6 +1809,14 @@ function settingsPage(){
       ${currentUser ? `<button class="secondary full" onclick="go('importPage')">추가 문제 JSON 업로드 (관리용)</button>` : ''}
     </div>
 
+    <div class="card">
+      <b>데이터 추출</b>
+      <p class="meta" style="margin:6px 0 10px">학습기록은 엑셀에서 바로 열리는 CSV로, 문제 데이터는 앱에 다시 올릴 수 있는 JSON으로 내려받습니다.</p>
+      <button class="secondary full" onclick="exportStudy()">📊 학습기록 추출 (CSV)</button>
+      <button class="secondary full" style="margin-top:8px" onclick="exportStudyJson()">🗂 학습기록 백업 (JSON)</button>
+      <button class="secondary full" style="margin-top:8px" onclick="exportBank()">📦 문제 데이터 추출 (JSON)</button>
+    </div>
+
     ${currentUser ? `<button class="danger full" onclick="resetProgress()">[${esc(currentUser)}] 계정 학습기록 초기화</button>` : ''}
   </section>
   ${bottom()}`;
@@ -2674,6 +2682,48 @@ function setReviewPage(){
     }).join('') : `<div class="meta" style="text-align:center;padding:24px">표시할 문제가 없습니다.</div>`}
     <button class="secondary full" style="margin-top:8px" onclick="go('setResultPage')">결과로 돌아가기</button>
   </section>`;
+}
+
+
+// ===== 데이터 추출 =====
+function downloadFile(name, text, mime){
+  let blob = new Blob([text], {type: mime});
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function stamp(){ let d = new Date(Date.now()+9*3600*1000).toISOString(); return d.slice(0,10).replace(/-/g,'') + '_' + d.slice(11,16).replace(':',''); }
+function csvCell(v){ v = v == null ? "" : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
+function exportStudy(){
+  let pool = allBank.length ? allBank : bank;
+  let rows = [["문제ID","유형","출처구분","회차","단원","문제","정답","풀이횟수","정답횟수","오답횟수","정답률(%)","연속정답","마지막풀이","북마크","메모","숨김"]];
+  let ids = new Set([...Object.keys(stats||{}), ...(bookmarks||[]), ...Object.keys(notes||{}).filter(k=>notes[k])]);
+  pool.filter(q => ids.has(q.id)).forEach(q => {
+    let t = st(q.id), m = q.meta || {};
+    rows.push([q.id, q.type==="ox"?"OX":"5지선다", m.examType||"", m.exam||"", (q.categoryPath||[]).join(" > "),
+      q.text, ansLabel(q), t.attempts, t.correct, t.wrong, t.attempts?Math.round(t.correct/t.attempts*100):"",
+      t.streak||0, t.last ? new Date(new Date(t.last).getTime()+9*3600*1000).toISOString().slice(0,16).replace('T',' ') : "",
+      bookmarks.includes(q.id)?"Y":"", notes[q.id]||"", (m.hidden||m.dupOf)?"Y":""]);
+  });
+  if(rows.length === 1){ alert("내보낼 학습기록이 없습니다."); return; }
+  let day = [["날짜","푼 문제","맞힌 문제","정답률(%)"], ...(daily||[]).map(d=>[d.day,d.attempts,d.correct,d.attempts?Math.round(d.correct/d.attempts*100):0])];
+  let csv = "﻿" + rows.map(r=>r.map(csvCell).join(",")).join("\r\n")
+    + (day.length > 1 ? "\r\n\r\n" + day.map(r=>r.map(csvCell).join(",")).join("\r\n") : "");
+  downloadFile(`상법짱_학습기록_${currentUser||'guest'}_${stamp()}.csv`, csv, "text/csv;charset=utf-8");
+}
+function exportStudyJson(){
+  let data = {app:"sangbeop2026", kind:"study", user:currentUser||null, exportedAt:new Date().toISOString(),
+    stats, bookmarks, notes, daily, settings};
+  downloadFile(`상법짱_학습기록백업_${currentUser||'guest'}_${stamp()}.json`, JSON.stringify(data, null, 1), "application/json");
+}
+function exportBank(){
+  let pool = (allBank.length ? allBank : bank).map(q => {
+    let {noAnswer, multi, ...rest} = q;   // 화면용 파생값 제외
+    return rest;
+  });
+  let data = {version: appInfo.version || "", exportedAt: new Date().toISOString(), count: pool.length, questions: pool};
+  downloadFile(`상법짱_문제데이터_${stamp()}.json`, JSON.stringify(data, null, 1), "application/json");
 }
 
 // 1. 화면 즉시 렌더링
