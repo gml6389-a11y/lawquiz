@@ -659,14 +659,18 @@ function updateTimerUI(){
   if(box) box.classList.toggle("paused", !!S.timerPaused);
 }
 
+// 세트 안에서 이동할 때: 이미 푼 문제는 다시 풀게 하지 않고 그때 결과를 보여 줌
+function loadQState(){
+  let q = S.queue[S.qi], l = (!S.returnQuiz && S.setLog && q) ? S.setLog[q.id] : null;
+  S.retryPrompt = false; S.retrying = false;
+  if(l){ S.selected = [...(l.ans||[])]; S.submitted = true; }
+  else { S.selected = []; S.submitted = false; }
+}
 function prevQ(){
   if(S.qi > 0){
     stopTimer();
     S.qi--;
-    S.selected = [];
-    S.submitted = false;
-    S.retryPrompt = false;
-    S.retrying = false;
+    loadQState();
     render();
     startTimerIfNeeded();
   }
@@ -1324,8 +1328,7 @@ function returnToMcq(){
 function passQ(){
   stopTimer();
   if(S.qi < S.queue.length - 1){
-    S.qi++;
-    S.selected = []; S.submitted = false; S.retryPrompt = false; S.retrying = false;
+    S.qi++; loadQState();
     render();
     startTimerIfNeeded();
   }else if(S.returnQuiz){
@@ -1722,7 +1725,7 @@ async function submitQ(isTimeout = false){
 function nextQ(){
   stopTimer();
   if(S.qi<S.queue.length-1){
-    S.qi++;S.selected=[];S.submitted=false;S.retryPrompt=false;S.retrying=false;
+    S.qi++; loadQState();
     render();
     startTimerIfNeeded();
   }else if(S.returnQuiz){
