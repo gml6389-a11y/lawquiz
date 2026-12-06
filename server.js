@@ -140,6 +140,19 @@ async function seedAll() {
   }
   await migrateLinkedStats();
   try { await importUserRecords('data/import/lkh_merge.json', 'import_lkh_v1'); } catch (e) { console.error('학습기록 가져오기 실패:', e.message); }
+  try { await wipeSubjectRecords('이광희', 'civil', 'wipe_civil_lkh_v1'); } catch (e) { console.error('기록 삭제 실패:', e.message); }
+}
+// 1회용: 특정 계정의 한 과목 풀이기록·북마크·과목별 일일집계 삭제(문제 파일 교체로 섞인 기록 정리)
+async function wipeSubjectRecords(u, subj, flag) {
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  const pat = subj === 'civil' ? '^civil[0-9]*-' : '^$';
+  const inSubj = `(question_id IN (SELECT id FROM questions WHERE app = $2) OR question_id ~ $3)`;
+  const a = await q(`DELETE FROM user_stats WHERE username = $1 AND ${inSubj}`, [u, subj, pat]);
+  const b = await q(`DELETE FROM user_bookmarks WHERE username = $1 AND ${inSubj}`, [u, subj, pat]);
+  await q(`DELETE FROM user_daily_subj WHERE username = $1 AND subj = $2`, [u, subj]);
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`${u} ${subj} 기록 삭제: 풀이 ${a.rowCount}, 북마크 ${b.rowCount}`);
 }
 // 1회용: 다른 앱 백업을 병합한 학습기록으로 해당 계정 기록 대체(문항별 기록은 덮어쓰기, 북마크는 교체, 날짜별 집계는 더하기)
 async function importUserRecords(file, flag) {
@@ -477,6 +490,26 @@ app.post('/api/settings', requireAuth, wrap(async (req, res) => {
 }));
 
 // 5-2. 날짜별 풀이 수·정답률 (본인 계정)
+// 전 과목 학습기록(백업·내보내기용)
+app.get('/api/mystudy', requireAuth, wrap(async (req, res) => {
+  const u = req.user;
+  const [sr, br, dr, dsr, setr] = await Promise.all([
+    q(`SELECT * FROM user_stats WHERE username = $1`, [u]),
+    q(`SELECT question_id FROM user_bookmarks WHERE username = $1`, [u]),
+    q(`SELECT day, attempts, correct FROM user_daily WHERE username = $1 ORDER BY day DESC`, [u]),
+    q(`SELECT day, subj, attempts, correct FROM user_daily_subj WHERE username = $1 ORDER BY day DESC, subj`, [u]),
+    q(`SELECT settings_json FROM user_settings WHERE username = $1`, [u])
+  ]);
+  const stats = {}, notes = {};
+  sr.rows.forEach(s => {
+    stats[s.question_id] = { attempts: s.attempts, correct: s.correct, wrong: s.wrong, last: s.last, streak: s.streak || 0 };
+    if (s.note) notes[s.question_id] = s.note;
+  });
+  let settings = {};
+  if (setr.rows[0] && setr.rows[0].settings_json) { try { settings = JSON.parse(setr.rows[0].settings_json); } catch (e) {} }
+  sendJson(req, res, { stats, notes, bookmarks: br.rows.map(b => b.question_id), daily: dr.rows, dailySubj: dsr.rows, settings });
+}));
+
 app.get('/api/daily', requireAuth, wrap(async (req, res) => {
   const r = await q(`SELECT day, attempts, correct FROM user_daily WHERE username = $1 ORDER BY day DESC LIMIT 60`, [req.user]);
   const t = await q(`SELECT subj, attempts, correct FROM user_daily_subj WHERE username = $1 AND day = $2`, [req.user, kstDay()]);

@@ -2910,27 +2910,48 @@ function downloadFile(name, text, mime){
 }
 function stamp(){ let d = new Date(Date.now()+9*3600*1000).toISOString(); return d.slice(0,10).replace(/-/g,'') + '_' + d.slice(11,16).replace(':',''); }
 function csvCell(v){ v = v == null ? "" : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
-function exportStudy(){
-  let pool = allBank.length ? allBank : bank;
-  let rows = [["문제ID","유형","출처구분","회차","단원","문제","정답","풀이횟수","정답횟수","오답횟수","정답률(%)","연속정답","마지막풀이","북마크","메모","숨김"]];
-  let ids = new Set([...Object.keys(stats||{}), ...(bookmarks||[]), ...Object.keys(notes||{}).filter(k=>notes[k])]);
+// 전 과목 학습기록 가져오기(현재 과목·시작화면과 무관하게 서버 기준)
+async function fetchAllStudy(){
+  if(!currentUser) return {stats: stats||{}, notes: notes||{}, bookmarks: bookmarks||[], daily: daily||[], dailySubj: [], settings};
+  return await api('/api/mystudy');
+}
+async function allQuestionPool(needIds){
+  const seen = new Map();
+  const add = arr => (arr||[]).forEach(q => { if(q && !seen.has(q.id)) seen.set(q.id, q); });
+  add(bankAllOn && savedBank ? savedBank.allBank : allBank);
+  Object.values(subjCache).forEach(c => c && add(c.bank));
+  if([...needIds].some(id => !seen.has(id))){
+    await loadAllSubjects();
+    Object.values(subjCache).forEach(c => c && add(c.bank));
+  }
+  return [...seen.values()];
+}
+async function exportStudy(){
+  let d;
+  try { d = await fetchAllStudy(); } catch(e){ alert("학습기록을 불러오지 못했습니다: " + e.message); return; }
+  let ids = new Set([...Object.keys(d.stats||{}), ...(d.bookmarks||[]), ...Object.keys(d.notes||{}).filter(k=>d.notes[k])]);
+  if(!ids.size){ alert("내보낼 학습기록이 없습니다."); return; }
+  let pool = await allQuestionPool(ids);
+  let bms = new Set(d.bookmarks||[]);
+  let rows = [["과목","문제ID","유형","출처구분","회차","단원","문제","정답","풀이횟수","정답횟수","오답횟수","정답률(%)","연속정답","마지막풀이","북마크","메모","숨김"]];
   pool.filter(q => ids.has(q.id)).forEach(q => {
-    let t = st(q.id), m = q.meta || {};
-    rows.push([q.id, q.type==="ox"?"OX":"5지선다", m.examType||"", m.exam||"", (q.categoryPath||[]).join(" > "),
+    let t = (d.stats||{})[q.id] || {attempts:0,correct:0,wrong:0,streak:0,last:""}, m = q.meta || {};
+    rows.push([subjName(m.app || "sangbeop2026"), q.id, q.type==="ox"?"OX":"5지선다", m.examType||"", m.exam||"", (q.categoryPath||[]).join(" > "),
       q.text, ansLabel(q), t.attempts, t.correct, t.wrong, t.attempts?Math.round(t.correct/t.attempts*100):"",
       t.streak||0, t.last ? new Date(new Date(t.last).getTime()+9*3600*1000).toISOString().slice(0,16).replace('T',' ') : "",
-      bookmarks.includes(q.id)?"Y":"", notes[q.id]||"", (m.hidden||m.dupOf)?"Y":""]);
+      bms.has(q.id)?"Y":"", (d.notes||{})[q.id]||"", (m.hidden||m.dupOf)?"Y":""]);
   });
-  if(rows.length === 1){ alert("내보낼 학습기록이 없습니다."); return; }
-  let day = [["날짜","푼 문제","맞힌 문제","정답률(%)"], ...(daily||[]).map(d=>[d.day,d.attempts,d.correct,d.attempts?Math.round(d.correct/d.attempts*100):0])];
-  let csv = "﻿" + rows.map(r=>r.map(csvCell).join(",")).join("\r\n")
+  let day = [["날짜","푼 문제","맞힌 문제","정답률(%)"], ...(d.daily||[]).map(x=>[x.day,x.attempts,x.correct,x.attempts?Math.round(x.correct/x.attempts*100):0])];
+  let csv = "\ufeff" + rows.map(r=>r.map(csvCell).join(",")).join("\r\n")
     + (day.length > 1 ? "\r\n\r\n" + day.map(r=>r.map(csvCell).join(",")).join("\r\n") : "");
-  downloadFile(`상법짱_학습기록_${currentUser||'guest'}_${stamp()}.csv`, csv, "text/csv;charset=utf-8");
+  downloadFile(`변시짱_학습기록_${currentUser||'guest'}_${stamp()}.csv`, csv, "text/csv;charset=utf-8");
 }
-function exportStudyJson(){
-  let data = {app:SUBJ, kind:"study", user:currentUser||null, exportedAt:new Date().toISOString(),
-    stats, bookmarks, notes, daily, settings};
-  downloadFile(`상법짱_학습기록백업_${currentUser||'guest'}_${stamp()}.json`, JSON.stringify(data, null, 1), "application/json");
+async function exportStudyJson(){
+  let d;
+  try { d = await fetchAllStudy(); } catch(e){ alert("학습기록을 불러오지 못했습니다: " + e.message); return; }
+  let data = {app:"all", kind:"study", version:2, user:currentUser||null, exportedAt:new Date().toISOString(),
+    stats:d.stats||{}, bookmarks:d.bookmarks||[], notes:d.notes||{}, daily:d.daily||[], dailySubj:d.dailySubj||[], settings:d.settings||settings};
+  downloadFile(`변시짱_학습기록백업_${currentUser||'guest'}_${stamp()}.json`, JSON.stringify(data, null, 1), "application/json");
 }
 function exportBank(){
   let pool = (allBank.length ? allBank : bank).map(q => {
