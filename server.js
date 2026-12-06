@@ -80,6 +80,10 @@ async function initDb() {
   // 기본 문제 데이터 반영 기록
   await q(`CREATE TABLE IF NOT EXISTS seed_rows (id TEXT PRIMARY KEY, seeded_at TEXT)`);
   await q(`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)`);
+  // 변시짱: 과목 구분 컬럼(기존 문제는 상법 기말), 과목별 날짜 집계
+  await q(`ALTER TABLE questions ADD COLUMN IF NOT EXISTS app TEXT DEFAULT 'sangbeop2026'`);
+  await q(`CREATE INDEX IF NOT EXISTS questions_app_idx ON questions (app)`);
+  await q(`CREATE TABLE IF NOT EXISTS user_daily_subj (username TEXT, day TEXT, subj TEXT, attempts INTEGER DEFAULT 0, correct INTEGER DEFAULT 0, PRIMARY KEY (username, day, subj))`);
   console.log('Postgres 연결 및 테이블 준비 완료');
 }
 
@@ -88,11 +92,33 @@ async function initDb() {
 // - 처음 보는 문제: 추가
 // - 이미 반영된 문제: 사이트에서 수정하지 않았다면 새 데이터로 갱신, 수정했다면 유지, 사이트에서 삭제했다면 다시 넣지 않음
 const DATA_FILE = path.join(__dirname, 'data', 'sangbeop2026.json');
+// 변시짱 과목 (공법 → 민사 → 형사 순)
+const SUBJECTS = [
+  { key: 'const', name: '헌법', group: '공법' },
+  { key: 'admin', name: '행정법', group: '공법' },
+  { key: 'civil', name: '민법', group: '민사법' },
+  { key: 'civpro', name: '민사소송법', group: '민사법' },
+  { key: 'combar', name: '상법(변시)', group: '민사법' },
+  { key: 'sangbeop2026', name: '상법(기말)', group: '민사법' },
+  { key: 'crim', name: '형법', group: '형사법' },
+  { key: 'crimpro', name: '형사소송법', group: '형사법' }
+];
+const SUBJ_KEYS = new Set(SUBJECTS.map(x => x.key));
+const subjFile = key => key === 'sangbeop2026' ? DATA_FILE : path.join(__dirname, 'data', 'subjects', key + '.json');
+const appInfos = {};
+// 상법(변시) ↔ 상법(기말) 같은 지문 연결: 풀이 기록·북마크·메모를 양쪽에 함께 반영
+const PARTNERS = new Map();
+try {
+  const lk = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'subjects', 'combar_link.json'), 'utf8'));
+  for (const [a, b] of Object.entries(lk)) {
+    if (!PARTNERS.has(a)) PARTNERS.set(a, []); PARTNERS.get(a).push(b);
+    if (!PARTNERS.has(b)) PARTNERS.set(b, []); PARTNERS.get(b).push(a);
+  }
+} catch (e) { console.error('상법 연결표를 읽지 못했습니다:', e.message); }
+const withPartners = id => [String(id), ...(PARTNERS.get(String(id)) || [])];
 const SEED_USER = 'system';
 const ADMIN_NAME = '관리자';   // 이 닉네임으로 처음 만든 계정이 관리자
-let appInfo = { title: '상법짱2026', exams: [], categoryOrder: [], version: '' };
-
-const QCOLS = ['id', 'number', 'grp', 'subject', 'categorypath', 'category', 'type', 'text', 'choices', 'answer', 'explanation', 'incomplete', 'sourcepages', 'updated_by', 'updated_at', 'meta'];
+const QCOLS = ['id', 'number', 'grp', 'subject', 'categorypath', 'category', 'type', 'text', 'choices', 'answer', 'explanation', 'incomplete', 'sourcepages', 'updated_by', 'updated_at', 'meta', 'app'];
 const UPSERT_TAIL = `ON CONFLICT (id) DO UPDATE SET ${QCOLS.filter(c => c !== 'id').map(c => `${c} = EXCLUDED.${c}`).join(', ')}`;
 
 async function upsertQuestions(rows) {
@@ -108,15 +134,39 @@ async function upsertQuestions(rows) {
   }
 }
 
-async function seedQuestions() {
+async function seedAll() {
+  for (const sj of SUBJECTS) {
+    try { await seedQuestions(sj); } catch (e) { console.error(`[${sj.name}] 반영 실패:`, e.message); }
+  }
+  await migrateLinkedStats();
+}
+// 최초 1회: 상법(기말) 풀이 기록을 연결된 상법(변시) 지문에 복사
+async function migrateLinkedStats() {
+  const done = await q(`SELECT value FROM app_meta WHERE key = 'link_migrated_v1'`);
+  if (done.rows[0]) return;
+  const a = [], b = [];
+  for (const [x, arr] of PARTNERS) for (const y of arr) { a.push(x); b.push(y); }
+  if (!a.length) return;
+  await q(`INSERT INTO user_stats (username, question_id, attempts, correct, wrong, last, note, streak)
+    SELECT s.username, m.dst, s.attempts, s.correct, s.wrong, s.last, s.note, s.streak
+    FROM user_stats s JOIN unnest($1::text[], $2::text[]) AS m(src, dst) ON s.question_id = m.src
+    ON CONFLICT (username, question_id) DO NOTHING`, [a, b]);
+  await q(`INSERT INTO user_bookmarks (username, question_id)
+    SELECT s.username, m.dst FROM user_bookmarks s JOIN unnest($1::text[], $2::text[]) AS m(src, dst) ON s.question_id = m.src
+    ON CONFLICT DO NOTHING`, [a, b]);
+  await q(`INSERT INTO app_meta (key, value) VALUES ('link_migrated_v1', $1)`, [new Date().toISOString()]);
+  console.log('상법(기말) → 상법(변시) 연결 지문 풀이 기록 복사 완료');
+}
+async function seedQuestions(sj) {
+  const file = subjFile(sj.key);
   let data;
-  try { data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
-  catch (e) { return console.error('문제 데이터 파일을 읽지 못했습니다:', DATA_FILE, e.message); }
-  appInfo = { title: data.title || '상법짱2026', exams: data.exams || [], categoryOrder: data.categoryOrder || [], version: data.version || '' };
-
-  const cur = await q(`SELECT value FROM app_meta WHERE key = 'data_version'`);
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (e) { return console.error('문제 데이터 파일을 읽지 못했습니다:', file, e.message); }
+  appInfos[sj.key] = { key: sj.key, name: sj.name, group: sj.group, title: sj.name, exams: data.exams || [], categoryOrder: data.categoryOrder || [], version: data.version || '' };
+  const vkey = sj.key === 'sangbeop2026' ? 'data_version' : 'data_version:' + sj.key;
+  const cur = await q(`SELECT value FROM app_meta WHERE key = $1`, [vkey]);
   if (cur.rows[0] && cur.rows[0].value === data.version) {
-    return console.log(`문제 데이터 최신 상태 (버전 ${data.version}, ${data.questions.length}문제)`);
+    return console.log(`[${sj.name}] 최신 상태 (버전 ${data.version}, ${data.questions.length}문제)`);
   }
   const seededRows = await q(`SELECT s.id, qq.updated_by FROM seed_rows s LEFT JOIN questions qq ON qq.id = s.id`);
   const seeded = new Map(seededRows.rows.map(r => [r.id, r.updated_by]));
@@ -131,7 +181,7 @@ async function seedQuestions() {
       updated++;
     } else added++;
     rows.push([x.id, x.number, x.group, x.subject, JSON.stringify(x.categoryPath), x.category, x.type, x.text,
-      JSON.stringify(x.choices || []), x.answer, x.explanation, 0, x.sourcePages || '', SEED_USER, now, JSON.stringify(x.meta || {})]);
+      JSON.stringify(x.choices || []), x.answer, x.explanation, 0, x.sourcePages || '', SEED_USER, now, JSON.stringify(x.meta || {}), sj.key]);
     ids.push(x.id);
   }
   await upsertQuestions(rows);
@@ -139,8 +189,8 @@ async function seedQuestions() {
     const chunk = ids.slice(i, i + 500);
     await q(`INSERT INTO seed_rows (id, seeded_at) SELECT unnest($1::text[]), $2 ON CONFLICT (id) DO UPDATE SET seeded_at = EXCLUDED.seeded_at`, [chunk, now]);
   }
-  await q(`INSERT INTO app_meta (key, value) VALUES ('data_version', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [data.version]);
-  console.log(`문제 데이터 반영 완료: 추가 ${added} / 갱신 ${updated} / 사이트 수정·삭제본 유지 ${kept}`);
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [vkey, data.version]);
+  console.log(`[${sj.name}] 문제 데이터 반영 완료: 추가 ${added} / 갱신 ${updated} / 사이트 수정·삭제본 유지 ${kept}`);
 }
 
 // ---------- 도우미 ----------
@@ -229,14 +279,23 @@ function rowToQuestion(r) {
 // 1. 공용 문제 + (로그인 시) 본인 학습 데이터 로드
 app.get('/api/bootstrap', optionalAuth, wrap(async (req, res) => {
   const username = req.user;
-  const qr = await q(`SELECT * FROM questions ORDER BY (CASE WHEN number ~ '^[0-9]+$' THEN number::bigint ELSE 0 END) ASC, id ASC`);
-  const bank = qr.rows.map(rowToQuestion);
+  const subj = SUBJ_KEYS.has(String(req.query.subj || '')) ? String(req.query.subj) : null;
+  const cr = await q(`SELECT app, COUNT(*)::int AS n FROM questions WHERE COALESCE(meta, '') NOT LIKE '%"hidden":true%' AND COALESCE(meta, '') NOT LIKE '%"dupOf"%' GROUP BY app`);
+  const counts = {}; cr.rows.forEach(r => { counts[r.app || 'sangbeop2026'] = r.n; });
+  const subjects = SUBJECTS.map(x => ({ ...x, count: counts[x.key] || 0 }));
+  let bank = [];
+  if (subj) {
+    const qr = await q(`SELECT * FROM questions WHERE app = $1 ORDER BY (CASE WHEN number ~ '^[0-9]+$' THEN number::bigint ELSE 0 END) ASC, id ASC`, [subj]);
+    bank = qr.rows.map(rowToQuestion);
+  }
+  const appInfo = subj ? (appInfos[subj] || { key: subj, title: subj, exams: [], categoryOrder: [] }) : { title: '변시짱' };
   const emptySettings = { lastSubject: null, lastIndex: {}, lastId: {} };
   if (!username) {
-    return sendJson(req, res, { app: appInfo, bank, user: null, stats: {}, bookmarks: [], notes: {}, settings: emptySettings });
+    return sendJson(req, res, { app: appInfo, subj, subjects, bank, user: null, stats: {}, bookmarks: [], notes: {}, settings: emptySettings });
   }
   const [sr, br, setr] = await Promise.all([
-    q(`SELECT * FROM user_stats WHERE username = $1`, [username]),
+    subj ? q(`SELECT s.* FROM user_stats s JOIN questions qq ON qq.id = s.question_id WHERE s.username = $1 AND qq.app = $2`, [username, subj])
+         : Promise.resolve({ rows: [] }),
     q(`SELECT question_id FROM user_bookmarks WHERE username = $1`, [username]),
     q(`SELECT settings_json FROM user_settings WHERE username = $1`, [username])
   ]);
@@ -248,7 +307,7 @@ app.get('/api/bootstrap', optionalAuth, wrap(async (req, res) => {
   const bookmarks = br.rows.map(b => b.question_id);
   let settings = emptySettings;
   if (setr.rows[0] && setr.rows[0].settings_json) { try { settings = JSON.parse(setr.rows[0].settings_json); } catch (e) {} }
-  sendJson(req, res, { app: appInfo, bank, user: username, isAdmin: username === ADMIN_NAME, stats, bookmarks, notes, settings });
+  sendJson(req, res, { app: appInfo, subj, subjects, bank, user: username, isAdmin: username === ADMIN_NAME, stats, bookmarks, notes, settings });
 }));
 
 // 2-1. 계정 생성 (이미 있는 아이디면 거절, 생성 기록 저장)
@@ -303,7 +362,7 @@ app.post('/api/question', requireAuth, wrap(async (req, res) => {
     JSON.stringify(x.categoryPath || ['기본단원']), x.category || '',
     x.type || 'ox', x.text || '', JSON.stringify(x.choices || []),
     x.answer || '', x.explanation || '', x.incomplete ? 1 : 0, x.sourcePages || '',
-    req.user, now, JSON.stringify(x.meta || {})
+    req.user, now, JSON.stringify(x.meta || {}), SUBJ_KEYS.has((x.meta || {}).app) ? x.meta.app : 'sangbeop2026'
   ]]);
   res.json({ success: true, updatedBy: req.user, updatedAt: now });
 }));
@@ -349,10 +408,10 @@ app.delete('/api/question/:id', requireAuth, wrap(async (req, res) => {
 // 5. 풀이 통계 업데이트 (본인 계정, 연속 정답·날짜별 집계 포함)
 app.post('/api/stats', requireAuth, wrap(async (req, res) => {
   const username = req.user;
-  const { id, isCorrect, settings } = req.body || {};
+  const { id, isCorrect, settings, subj } = req.body || {};
   const now = new Date().toISOString();
   const c = isCorrect ? 1 : 0, w = isCorrect ? 0 : 1;
-  await q(`
+  for (const qid of withPartners(id)) await q(`
     INSERT INTO user_stats (username, question_id, attempts, correct, wrong, last, streak)
     VALUES ($1, $2, 1, $3, $4, $5, $3)
     ON CONFLICT (username, question_id) DO UPDATE SET
@@ -361,7 +420,12 @@ app.post('/api/stats', requireAuth, wrap(async (req, res) => {
       wrong = user_stats.wrong + $4,
       last = $5,
       streak = CASE WHEN $3 = 1 THEN COALESCE(user_stats.streak, 0) + 1 ELSE 0 END`,
-    [username, String(id), c, w, now]);
+    [username, qid, c, w, now]);
+  if (SUBJ_KEYS.has(String(subj || ''))) {
+    await q(`INSERT INTO user_daily_subj (username, day, subj, attempts, correct) VALUES ($1, $2, $3, 1, $4)
+      ON CONFLICT (username, day, subj) DO UPDATE SET attempts = user_daily_subj.attempts + 1, correct = user_daily_subj.correct + $4`,
+      [username, kstDay(), String(subj), c]);
+  }
   await q(`
     INSERT INTO user_daily (username, day, attempts, correct) VALUES ($1, $2, 1, $3)
     ON CONFLICT (username, day) DO UPDATE SET attempts = user_daily.attempts + 1, correct = user_daily.correct + $3`,
@@ -385,22 +449,25 @@ app.post('/api/settings', requireAuth, wrap(async (req, res) => {
 // 5-2. 날짜별 풀이 수·정답률 (본인 계정)
 app.get('/api/daily', requireAuth, wrap(async (req, res) => {
   const r = await q(`SELECT day, attempts, correct FROM user_daily WHERE username = $1 ORDER BY day DESC LIMIT 60`, [req.user]);
-  res.json({ today: kstDay(), days: r.rows });
+  const t = await q(`SELECT subj, attempts, correct FROM user_daily_subj WHERE username = $1 AND day = $2`, [req.user, kstDay()]);
+  res.json({ today: kstDay(), days: r.rows, todayBySubj: t.rows });
 }));
 
 // 6. 북마크 토글
 app.post('/api/bookmark', requireAuth, wrap(async (req, res) => {
   const { id, isBookmarked } = req.body || {};
-  if (isBookmarked) await q(`INSERT INTO user_bookmarks (username, question_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [req.user, String(id)]);
-  else await q(`DELETE FROM user_bookmarks WHERE username = $1 AND question_id = $2`, [req.user, String(id)]);
+  for (const qid of withPartners(id)) {
+    if (isBookmarked) await q(`INSERT INTO user_bookmarks (username, question_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [req.user, qid]);
+    else await q(`DELETE FROM user_bookmarks WHERE username = $1 AND question_id = $2`, [req.user, qid]);
+  }
   res.json({ success: true });
 }));
 
 // 7. 메모 저장
 app.post('/api/note', requireAuth, wrap(async (req, res) => {
   const { id, note } = req.body || {};
-  await q(`INSERT INTO user_stats (username, question_id, note) VALUES ($1, $2, $3)
-           ON CONFLICT (username, question_id) DO UPDATE SET note = EXCLUDED.note`, [req.user, String(id), String(note || '')]);
+  for (const qid of withPartners(id)) await q(`INSERT INTO user_stats (username, question_id, note) VALUES ($1, $2, $3)
+           ON CONFLICT (username, question_id) DO UPDATE SET note = EXCLUDED.note`, [req.user, qid, String(note || '')]);
   res.json({ success: true });
 }));
 
@@ -413,7 +480,8 @@ app.post('/api/import', requireAuth, wrap(async (req, res) => {
     String(x.id || `import-${Date.now()}-${i}`), String(x.number || i + 1), x.group || '', x.subject || '',
     JSON.stringify(x.categoryPath || ['기본단원']), x.category || '기본단원',
     x.type === 'ox' ? 'ox' : 'mcq', x.text || '', JSON.stringify(x.choices || []),
-    x.answer || '', x.explanation || '', x.incomplete ? 1 : 0, x.sourcePages || '', req.user, now, JSON.stringify(x.meta || {})
+    x.answer || '', x.explanation || '', x.incomplete ? 1 : 0, x.sourcePages || '', req.user, now, JSON.stringify(x.meta || {}),
+    SUBJ_KEYS.has((x.meta || {}).app) ? x.meta.app : 'sangbeop2026'
   ]);
   await upsertQuestions(rows);
   res.json({ success: true, count: questions.length });
@@ -425,6 +493,7 @@ app.post('/api/reset-progress', requireAuth, wrap(async (req, res) => {
   await q(`DELETE FROM user_stats WHERE username = $1`, [u]);
   await q(`DELETE FROM user_bookmarks WHERE username = $1`, [u]);
   await q(`DELETE FROM user_daily WHERE username = $1`, [u]);
+  await q(`DELETE FROM user_daily_subj WHERE username = $1`, [u]);
   await q(`DELETE FROM user_settings WHERE username = $1`, [u]);
   res.json({ success: true });
 }));
@@ -473,7 +542,7 @@ app.post('/api/admin/reset-password', requireAdmin, wrap(async (req, res) => {
 app.post('/api/admin/delete-user', requireAdmin, wrap(async (req, res) => {
   const name = String((req.body || {}).username || '');
   if (name === ADMIN_NAME) return res.status(400).json({ error: '관리자 계정은 삭제할 수 없습니다.' });
-  for (const t of ['user_stats', 'user_bookmarks', 'user_daily', 'user_settings', 'sessions']) {
+  for (const t of ['user_stats', 'user_bookmarks', 'user_daily', 'user_daily_subj', 'user_settings', 'sessions']) {
     await q(`DELETE FROM ${t} WHERE username = $1`, [name]);
   }
   const r = await q(`DELETE FROM users WHERE username = $1`, [name]);
@@ -484,13 +553,15 @@ app.post('/api/admin/delete-user', requireAdmin, wrap(async (req, res) => {
 // 사이트에서 수정한 문제를 원본(데이터 파일)으로 되돌리기
 app.post('/api/admin/restore-question', requireAdmin, wrap(async (req, res) => {
   const id = String((req.body || {}).id || '');
+  const cur = await q(`SELECT app FROM questions WHERE id = $1`, [id]);
+  const appKey = (cur.rows[0] && cur.rows[0].app) || 'sangbeop2026';
   let data;
-  try { data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch (e) { return res.status(500).json({ error: '데이터 파일을 읽지 못했습니다.' }); }
+  try { data = JSON.parse(fs.readFileSync(subjFile(appKey), 'utf8')); } catch (e) { return res.status(500).json({ error: '데이터 파일을 읽지 못했습니다.' }); }
   const x = data.questions.find(v => v.id === id);
   if (!x) return res.status(404).json({ error: '원본 데이터에 없는 문제입니다(사이트에서 직접 추가한 문제).' });
   const now = new Date().toISOString();
   await upsertQuestions([[x.id, x.number, x.group, x.subject, JSON.stringify(x.categoryPath), x.category, x.type, x.text,
-    JSON.stringify(x.choices || []), x.answer, x.explanation, 0, x.sourcePages || '', SEED_USER, now, JSON.stringify(x.meta || {})]]);
+    JSON.stringify(x.choices || []), x.answer, x.explanation, 0, x.sourcePages || '', SEED_USER, now, JSON.stringify(x.meta || {}), appKey]]);
   await q(`INSERT INTO seed_rows (id, seeded_at) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET seeded_at = EXCLUDED.seeded_at`, [x.id, now]);
   const r = await q(`SELECT * FROM questions WHERE id = $1`, [x.id]);
   res.json({ success: true, question: rowToQuestion(r.rows[0]) });
@@ -500,9 +571,9 @@ app.post('/api/admin/restore-question', requireAdmin, wrap(async (req, res) => {
 (async () => {
   try {
     await initDb();
-    await seedQuestions();
+    await seedAll();
   } catch (e) {
     console.error('DB 초기화 실패:', e.message);
   }
-  app.listen(PORT, '0.0.0.0', () => console.log(`상법짱2026 서버 가동 중: 포트 ${PORT}`));
+  app.listen(PORT, '0.0.0.0', () => console.log(`변시짱 서버 가동 중: 포트 ${PORT}`));
 })();

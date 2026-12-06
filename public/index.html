@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>상법짱2026</title>
+<title>변시짱</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
@@ -311,7 +311,14 @@ const SAMPLE = [];
 
 let bank = [...SAMPLE];
 let allBank = [];
-let appInfo = {title:"상법짱2026", exams:[], categoryOrder:[], version:""};
+let appInfo = {title:"변시짱", exams:[], categoryOrder:[], version:""};
+// 변시짱: 현재 과목, 과목 목록, 과목별 설정 묶음
+let SUBJ = null, subjectsList = [], rootSettings = {}, todayBySubj = [], subjectsLoaded = false;
+const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(변시)","민사법"],["sangbeop2026","상법(기말)","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"]];
+function subjName(k){ let x = SUBJ_ORDER.find(v=>v[0]===k); return x ? x[1] : k; }
+function lsKey(k){ return SUBJ && SUBJ !== "sangbeop2026" ? k + "_" + SUBJ : k; }
+function hasExams(){ return examList().length > 0; }
+function hasMcq(){ return bank.some(q => q.type === "mcq"); }
 let daily = [];
 let loaded = false, loadError = false;
 let stats = {};
@@ -358,7 +365,7 @@ function applyQuestionUpdate(nq){
 
 let S = {
   unitSrc: (()=>{ try{ return localStorage.getItem("unitSrc")||""; }catch(e){ return ""; } })(),
-  screen:"home", files:[], pendingQuestions:[], pendingMetaList:[], queue:[], qi:0, selected:[], submitted:false,
+  screen:"subjectPage", files:[], pendingQuestions:[], pendingMetaList:[], queue:[], qi:0, selected:[], submitted:false,
   retryPrompt:false, retrying:false, subject:null, group:null,
   search:"", editingId:null, editDraft:null,
   setupGroup:null, setupSubject:null, setupMode:"resume",
@@ -460,7 +467,7 @@ function normalizeQuestion(q,i,meta){
     explanation:String(q.explanation??""),
     incomplete:Boolean(q.incomplete),
     sourcePages:q.sourcePages==null?(q.source?.pages?String(q.source.pages):""):String(q.sourcePages),
-    meta:Object.assign({app:"sangbeop2026"}, (q.meta && typeof q.meta==="object") ? q.meta : {})
+    meta:Object.assign({app:SUBJ||"sangbeop2026"}, (q.meta && typeof q.meta==="object") ? q.meta : {})
   };
 }
 
@@ -857,7 +864,7 @@ async function submitNewQuestion(){
     choices: d.type === "mcq" ? d.choices.map(c=>c.trim()).filter(Boolean) : [],
     answer: d.type === "ox" ? d.answer.toUpperCase() : d.answer.trim(),
     explanation: d.explanation.trim() || "(해설 없음)",
-    meta: {app:"sangbeop2026", source:"직접 등록한 문제"}
+    meta: {app:SUBJ||"sangbeop2026", source:"직접 등록한 문제"}
   };
 
   try {
@@ -1054,7 +1061,7 @@ async function uploadJsonFile(input){
 
 // ===== 상법짱2026 =====
 // ===== 상법짱2026 공통 도우미 =====
-function isOwnQ(q){ return (q.meta && q.meta.app === "sangbeop2026") || String(q.id||"").startsWith("custom-"); }
+function isOwnQ(q){ return (q.meta && q.meta.app === SUBJ) || (!(q.meta && q.meta.app) && SUBJ === "sangbeop2026"); }
 function prepQ(q){
   q.meta = q.meta || {};
   q.noAnswer = !!q.meta.noAnswer;
@@ -1108,13 +1115,20 @@ function bumpLocalStats(q, correct){
   let d = daily.find(r => r.day === today);
   if(!d){ d = {day: today, attempts: 0, correct: 0}; daily.unshift(d); }
   d.attempts++; if(correct) d.correct++;
+  let ds = todayBySubj.find(r => r.subj === SUBJ);
+  if(!ds){ ds = {subj: SUBJ, attempts: 0, correct: 0}; todayBySubj.push(ds); }
+  ds.attempts++; if(correct) ds.correct++;
+}
+function subjTodayStat(k){
+  let d = todayBySubj.find(r => r.subj === k) || {attempts:0, correct:0};
+  return {attempts: d.attempts, correct: d.correct, rate: d.attempts ? Math.round(d.correct / d.attempts * 100) : 0};
 }
 function saveSettings(){
-  if(currentUser) api('/api/settings', { method:'POST', body: JSON.stringify({ settings }) }).catch(e=>console.warn(e));
+  if(currentUser) api('/api/settings', { method:'POST', body: JSON.stringify({ settings: rootSettings }) }).catch(e=>console.warn(e));
 }
 async function loadDaily(){
   if(!currentUser){ daily = []; return; }
-  try { const d = await api('/api/daily'); daily = d.days || []; } catch(e){ console.warn(e); }
+  try { const d = await api('/api/daily'); daily = d.days || []; todayBySubj = d.todayBySubj || []; } catch(e){ console.warn(e); }
 }
 function todayStat(){
   let d = daily.find(r => r.day === kstToday()) || {attempts:0, correct:0};
@@ -1229,7 +1243,7 @@ function quizPage(){
   return `
   <header class="top">
     <button class="back" onclick="go('${back}')">←</button>
-    <b style="font-size:14px;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.quizLabel||"상법")}</b>
+    <b style="font-size:14px;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.quizLabel||subjName(SUBJ))}</b>
     <div style="display:flex;gap:6px;align-items:center">
       <button class="badge btn gray" onclick="prevQ()" title="이전 문제로 이동" ${S.qi===0?'disabled':''}>↶ 이전</button>
       <button class="badge btn gray" onclick="passQ()" title="통계에 반영하지 않고 건너뜁니다">↷ PASS</button>
@@ -1256,7 +1270,7 @@ function quizPage(){
       <span class="meta"><b>${S.qi+1}</b> / ${S.queue.length} 문제 · 누적정답률 ${t.attempts?Math.round(t.correct/t.attempts*100):0}% (${t.attempts}회)</span>
       <span>
         ${currentUser ? `<button class="badge btn" onclick="openEdit('${esc(q.id)}')">수정</button>` : ''}
-        <button class="starBtn ${bookmarks.includes(q.id)?'on':''}" onclick="toggleBook('${esc(q.id)}')" title="북마크" aria-label="북마크">${bookmarks.includes(q.id)?"★":"☆"}</button>
+        <button class="starBtn ${bookmarks.includes(q.id)?'on':''}" onclick="toggleBook('${esc(q.id)}')" title="북마크 (키보드 S)" aria-label="북마크">${bookmarks.includes(q.id)?"★":"☆"}</button>
       </span>
     </div>
 
@@ -1361,7 +1375,8 @@ async function resetProgress(){
   try { await api('/api/reset-progress', { method: 'POST' }); }
   catch(e){ alert("초기화 실패: " + e.message); return; }
   stats = {}; settings = {lastSubject:null, lastIndex:{}, lastId:{}, gradThreshold:0};
-  bookmarks = []; notes = {}; daily = [];
+  rootSettings = {subjects:{}}; if(SUBJ) rootSettings.subjects[SUBJ] = settings;
+  bookmarks = []; notes = {}; daily = []; todayBySubj = [];
   alert("학습기록이 초기화되었습니다.");
   render();
 }
@@ -1442,7 +1457,7 @@ function finishTestExam(){
     let spent = S.testTimeSpent[q.id] || 0;
     bumpLocalStats(q, isCorr);
     if(currentUser){
-      api('/api/stats', { method: 'POST', body: JSON.stringify({ id: q.id, isCorrect: isCorr }) }).catch(e=>console.warn(e));
+      api('/api/stats', { method: 'POST', body: JSON.stringify({ id: q.id, isCorrect: isCorr, subj: SUBJ }) }).catch(e=>console.warn(e));
     }
     return { q, idx: idx + 1, userAns, isCorr, spent };
   });
@@ -1559,12 +1574,12 @@ function selList(type, mode, sel){
   return base;
 }
 // 단원별 풀기 출처 필터: '' 전체 / '변시' / '모의'
-function unitSrcOk(q){ return !S.unitSrc || ((q.meta||{}).examType === S.unitSrc); }
+function unitSrcOk(q){ return !S.unitSrc || !hasExams() || ((q.meta||{}).examType === S.unitSrc); }
 function setUnitSrc(v){ S.unitSrc = v; try{ localStorage.setItem("unitSrc", v); }catch(e){} render(); }
 function strHash(s){ let h = 0; for(let i=0;i<s.length;i++){ h = (h*31 + s.charCodeAt(i)) | 0; } return (h>>>0).toString(36); }
 function scopeKey(){
   let sel = S.sel, keys = S.setupMode === "exam" ? [...sel.exams].sort() : [...sel.leaves].sort();
-  let src = S.setupMode === "unit" && S.unitSrc ? `|${S.unitSrc}` : "";
+  let src = S.setupMode === "unit" && S.unitSrc && hasExams() ? `|${S.unitSrc}` : "";
   return `${S.setupType}|${S.setupMode}|${strHash(keys.join("|"))}${src}`;
 }
 function scopeLabel(){
@@ -1575,7 +1590,7 @@ function scopeLabel(){
     names = sel.leaves.map(k => k.split(" > ").slice(-1)[0]);
   }
   let txt = names.length <= 2 ? names.join("·") : `${names[0]} 외 ${names.length-1}개`;
-  let src = S.setupMode === "unit" && S.unitSrc ? ` · ${S.unitSrc}만` : "";
+  let src = S.setupMode === "unit" && S.unitSrc && hasExams() ? ` · ${S.unitSrc}만` : "";
   return `${typeLabel(S.setupType)} · ${txt}${src}`;
 }
 
@@ -1726,7 +1741,7 @@ async function submitQ(isTimeout = false){
     settings.lastId[scopeKey()] = q.id;   // 이어 풀기 위치(순서대로 풀 때만 기록)
   }
   if(currentUser){
-    api('/api/stats', { method: 'POST', body: JSON.stringify({ id: q.id, isCorrect: c, settings }) }).catch(e=>console.warn(e));
+    api('/api/stats', { method: 'POST', body: JSON.stringify({ id: q.id, isCorrect: c, settings: rootSettings, subj: SUBJ }) }).catch(e=>console.warn(e));
   }
   S.submitted=true;
   if(!c && !S.retrying && !isTimeout && q.type !== "ox") S.retryPrompt=true;   // OX는 다시 풀기 없이 바로 결과
@@ -1977,12 +1992,12 @@ function bankPage(){
     <button class="primary" style="padding:10px 15px;font-size:14px;border-radius:12px;white-space:nowrap" onclick="openAddModal()">문제 추가</button>
   </section>
   <section class="section">
-    <div class="segmentedControl" style="margin:0 0 10px">
+    <div class="segmentedControl" style="margin:0 0 10px;${hasMcq()?'':'display:none'}">
       ${[["all","전체"],["ox","OX"],["mcq","5지선다"]].map(([k,n])=>`<button class="${S.bankType===k?'active':''}" onclick="S.bankType='${k}';S.bankF.p1='';S.bankF.p2='';S.bankLimit=100;render()">${n}</button>`).join('')}
     </div>
     <input id="bankSearchInput" class="search" style="margin-bottom:10px" placeholder="검색 (지문·선지·해설·출처, 예: 영업양도 2018 변시)" value="${esc(S.search)}" oninput="onBankSearchInput(this.value)">
     <div class="filterGrid">
-      <label>출처${sel('src', [["","전체 출처"],["변시","변시 기출 전체"],["모의","법전협 모의 전체"],...exams.map(e=>[e.tag, examShort(e)])], F.src)}</label>
+      <label style="${hasExams()?'':'display:none'}">출처${sel('src', [["","전체 출처"],["변시","변시 기출 전체"],["모의","법전협 모의 전체"],...exams.map(e=>[e.tag, examShort(e)])], F.src)}</label>
       <label>정렬${sel('sort', [["toc","목차순"],["exam","회차순(오래된 순)"],["examDesc","회차순(최신 순)"],["wrong","오답 많은 순"],["rate","정답률 낮은 순"],["edited","최근 수정 순"]], F.sort)}</label>
       <label>대단원${sel('p1', [["","전체 대단원"],...Object.keys(tree).map(k=>[k,k])], F.p1)}</label>
       <label>중단원${sel('p2', [["","전체 중단원"],...p2opts.map(k=>[k,k])], F.p2)}</label>
@@ -2044,7 +2059,7 @@ function wrongPage(){
   return topBar("오답노트")+`<section class="title"><h1>오답노트</h1>
     <p>남은 오답 ${active.length}문제${n?` · 졸업 ${grads.length}문제 (연속 ${n}회 정답 시 졸업)`:' · 오답 졸업 사용 안 함'} · 문제를 누르면 정답·해설이 열립니다</p></section>
   <section class="section">
-    <div class="segmentedControl" style="margin:0 0 10px">
+    <div class="segmentedControl" style="margin:0 0 10px;${hasMcq()?'':'display:none'}">
       ${[["all","전체"],["ox","OX"],["mcq","5지선다"]].map(([k,nm])=>`<button class="${S.wrongType===k?'active':''}" onclick="S.wrongType='${k}';render()">${nm}</button>`).join('')}
     </div>
     ${n ? `<button class="secondary full" style="margin:0 0 12px" onclick="S.showGraduated=!S.showGraduated;render()">${S.showGraduated?'남은 오답 보기':'졸업한 문제 보기'}</button>` : ''}
@@ -2069,11 +2084,11 @@ function saveLastSession(){
   let ls = {type:S.setupType, mode:S.setupMode, sel:{exams:[...S.sel.exams], leaves:[...S.sel.leaves]},
             count:S.setupCount, timerEnabled:S.setupTimerEnabled, timerSeconds:S.setupTimerSeconds, at:new Date().toISOString()};
   settings.lastSession = ls;
-  try { localStorage.setItem("sbj_lastSession", JSON.stringify(ls)); } catch(e){}
+  try { localStorage.setItem(lsKey("sbj_lastSession"), JSON.stringify(ls)); } catch(e){}
   saveSettings();
 }
 function persistLastSession(remote){
-  try { localStorage.setItem("sbj_lastSession", JSON.stringify(settings.lastSession)); } catch(e){}
+  try { localStorage.setItem(lsKey("sbj_lastSession"), JSON.stringify(settings.lastSession)); } catch(e){}
   if(remote) saveSettings();
 }
 // 홈 '이어서 풀기'로 이어 가는 세트의 진행 상황(푼 문제·결과·위치) 기록
@@ -2086,7 +2101,7 @@ function trackSetProgress(remote){
 }
 function getLastSession(){
   if(settings.lastSession) return settings.lastSession;
-  try { let v = localStorage.getItem("sbj_lastSession"); return v ? JSON.parse(v) : null; } catch(e){ return null; }
+  try { let v = localStorage.getItem(lsKey("sbj_lastSession")); return v ? JSON.parse(v) : null; } catch(e){ return null; }
 }
 function applySession(ls){
   S.setupType = ls.type; S.setupMode = ls.mode;
@@ -2151,17 +2166,19 @@ function resumeLast(){
 }
 
 function home(){
-  let t=totals(), td=todayStat();
+  let t=totals(), td=todayStat(), std=subjTodayStat(SUBJ);
+  if(loaded && !hasMcq()) S.homeType = "ox";
+  if(loaded && !hasExams()) S.homeMode = "unit";
   let type = S.homeType, mode = S.homeMode;
   let typeCount = tp => bank.filter(q=>q.type===tp).length;
   let ri = loaded ? resumeInfo() : null;
   return `<section class="hero">
     <div class="heroTop">
-      <span style="font-size:13px;font-weight:600;opacity:.75">변호사시험 · 법전협 모의 상법 문제은행</span>
+      <span style="font-size:13px;font-weight:600;opacity:.75"><a href="#" style="color:inherit" onclick="go('subjectPage');return false">‹ 과목 선택</a> · 변시짱</span>
       <span style="display:flex;align-items:center">${currentUser?`<span class="heroUser">${esc(currentUser)}</span>`:''}<button class="iconBtn" aria-label="설정" onclick="go('settingsPage')">${ICON.gear}</button></span>
     </div>
-    <div class="wordmark">상법짱2026</div>
-    <p>기출 2012–2026 · 모의 2024–2026 · OX ${typeCount('ox')}문항 · 5지선다 ${typeCount('mcq')}문항</p>
+    <div class="wordmark">${esc(appInfo.title || subjName(SUBJ))}</div>
+    <p>${SUBJ==='sangbeop2026' ? `기출 2012–2026 · 모의 2024–2026 · OX ${typeCount('ox')}문항 · 5지선다 ${typeCount('mcq')}문항` : `OX ${typeCount('ox')}문항`}</p>
   </section>
 
   ${!currentUser ? `<section class="section"><div class="notice warn">로그인하지 않으면 풀이 기록(오늘 정답률·오답노트·북마크)이 저장되지 않습니다. <a href="#" onclick="go('settingsPage');return false">로그인하기</a></div></section>` : ''}
@@ -2170,8 +2187,8 @@ function home(){
 
   <section class="section">
     <div class="stats">
-      <div class="stat"><b>${td.attempts}</b><span>오늘 푼 문제</span></div>
-      <div class="stat"><b>${td.rate}%</b><span>오늘 정답률</span></div>
+      <div class="stat"><b>${std.attempts}</b><span>오늘 푼 문제</span></div>
+      <div class="stat"><b>${std.rate}%</b><span>오늘 정답률</span></div>
       <div class="stat"><b>${t.accuracy}%</b><span>누적 정답률 (${t.attempted}회)</span></div>
     </div>
   </section>
@@ -2186,16 +2203,16 @@ function home(){
 
   <section class="section">
     <div class="card">
-      <b>문제 유형</b>
+      ${hasMcq() ? `<b>문제 유형</b>
       <div class="segmentedControl">
         <button class="${type==='ox'?'active':''}" onclick="S.homeType='ox';render()">OX형 <small>(${typeCount('ox')})</small></button>
         <button class="${type==='mcq'?'active':''}" onclick="S.homeType='mcq';render()">5지선다형 <small>(${typeCount('mcq')})</small></button>
-      </div>
-      <div style="margin-top:16px"><b>출제 방식</b></div>
+      </div>` : `<b>OX 문제</b> <small class="meta">${typeCount('ox')}문항 · 단원별 출제</small>`}
+      ${hasExams() ? `<div style="margin-top:16px"><b>출제 방식</b></div>
       <div class="segmentedControl">
         <button class="${mode==='exam'?'active':''}" onclick="S.homeMode='exam';render()">회차별</button>
         <button class="${mode==='unit'?'active':''}" onclick="S.homeMode='unit';render()">단원별</button>
-      </div>
+      </div>` : ''}
       <button class="secondary full" style="margin-top:16px;padding:14px;font-size:15px" onclick="openSetup()">범위 선택하기</button>
     </div>
   </section>
@@ -2234,15 +2251,15 @@ function testSetupPage(){
       <p>선택한 범위에서 무작위로 출제됩니다. 정답·해설 없이 끝까지 푼 뒤 한꺼번에 채점합니다.</p>
     </section>
     <section class="section">
-      <b>1. 문제 유형</b>
+      ${hasMcq() ? `<b>1. 문제 유형</b>
       <div class="segmentedControl">
         <button class="${S.testType==='ox'?'active':''}" onclick="S.testType='ox';S.testSel=newSel();render()">OX형</button>
         <button class="${S.testType==='mcq'?'active':''}" onclick="S.testType='mcq';S.testSel=newSel();render()">5지선다형</button>
-      </div>
+      </div>` : ''}
       <div style="margin-top:20px"><b>2. 출제 범위</b> <small class="meta">(여러 개 선택 가능 · 다시 누르면 해제)</small></div>
       <div class="segmentedControl">
         <button class="${S.testScope==='all'?'active':''}" onclick="S.testScope='all';render()">전체</button>
-        <button class="${S.testScope==='exam'?'active':''}" onclick="S.testScope='exam';render()">회차별</button>
+        ${hasExams() ? `<button class="${S.testScope==='exam'?'active':''}" onclick="S.testScope='exam';render()">회차별</button>` : ''}
         <button class="${S.testScope==='unit'?'active':''}" onclick="S.testScope='unit';render()">단원별</button>
       </div>
       <div style="margin-top:12px">
@@ -2338,7 +2355,7 @@ function setupPage(){
   return topBar(`${typeLabel(S.setupType)} · ${isExam?'회차별':'단원별'}`, "home")+`
   <section class="section" style="padding-bottom:120px">
     <div style="margin:6px 0 8px"><b style="font-size:17px">${isExam ? "회차 선택" : "단원 선택"}</b> <small class="meta">여러 개 선택 가능 · 다시 누르면 해제</small></div>
-    ${isExam ? '' : `<div class="segmentedControl" style="margin:0 0 12px">
+    ${isExam || !hasExams() ? '' : `<div class="segmentedControl" style="margin:0 0 12px">
       ${[["","전체"],["변시","변시만"],["모의","모의만"]].map(([v,l])=>`<button class="${(S.unitSrc||'')===v?'active':''}" onclick="setUnitSrc('${v}')">${l} <small>(${bank.filter(q=>q.type===S.setupType&&(!v||(q.meta||{}).examType===v)).length})</small></button>`).join('')}
     </div>`}
     ${isExam ? renderExamPicker("setup", S.setupType) : renderUnitPicker("setup", S.setupType)}
@@ -2419,19 +2436,87 @@ function setupSettingsModal(){
 }
 
 // ---------- 관리자 ----------
+async function chooseSubject(key){
+  SUBJ = key;
+  try { localStorage.setItem("bsj_subj", key); } catch(e){}
+  loaded = false; loadError = false; bank = []; allBank = []; stats = {};
+  appInfo = {title: subjName(key), exams: [], categoryOrder: []};
+  S.sel = newSel(); S.testSel = newSel(); S.search = ""; S.bankLimit = 100;
+  S.bankF = {src:"", p1:"", p2:"", only:"", sort:"toc"}; S.bankType = "all";
+  S.homeType = "ox"; S.homeMode = key === "sangbeop2026" ? "exam" : "unit";
+  S.setupType = "ox"; S.testType = "ox"; S.testScope = "all"; S.openUnits = {};
+  S.queue = []; S.qi = 0; S.returnQuiz = null;
+  S.screen = "home"; render();
+  await fetchBootstrap();
+  if(currentUser && rootSettings && rootSettings.subjects){ rootSettings.lastSubj = key; saveSettings(); }
+}
+function lastSubjKey(){
+  let k = rootSettings && rootSettings.lastSubj;
+  if(!k){ try { k = localStorage.getItem("bsj_subj"); } catch(e){} }
+  return k;
+}
+function subjectPage(){
+  let td = todayStat(), last = lastSubjKey();
+  let cnt = k => { let x = subjectsList.find(v=>v.key===k); return x ? x.count : null; };
+  let groups = ["공법","민사법","형사법"];
+  let solvedToday = SUBJ_ORDER.filter(([k]) => subjTodayStat(k).attempts > 0);
+  return `<section class="hero">
+    <div class="heroTop">
+      <span style="font-size:13px;font-weight:600;opacity:.75">변호사시험 선택형 OX 문제은행</span>
+      <span style="display:flex;align-items:center">${currentUser?`<span class="heroUser">${esc(currentUser)}</span>`:''}<button class="iconBtn" aria-label="설정" onclick="go('settingsPage')">${ICON.gear}</button></span>
+    </div>
+    <div class="wordmark">변시짱</div>
+    <p>공법 · 민사법 · 형사법 8과목</p>
+  </section>
+  ${!currentUser ? `<section class="section"><div class="notice warn">로그인하지 않으면 풀이 기록이 저장되지 않습니다. <a href="#" onclick="go('settingsPage');return false">로그인하기</a></div></section>` : ''}
+  ${loadError && !subjectsLoaded ? `<section class="section"><div class="notice bad">서버에 연결하지 못했습니다. 잠시 후 새로고침해 주세요.</div></section>` : ''}
+  ${currentUser ? `<section class="section">
+    <div class="card">
+      <b>오늘의 학습</b>
+      <div class="stats" style="margin-top:10px">
+        <div class="stat"><b>${td.attempts}</b><span>오늘 푼 문제(전체)</span></div>
+        <div class="stat"><b>${td.rate}%</b><span>오늘 정답률(전체)</span></div>
+      </div>
+      ${solvedToday.length ? `<div class="meta" style="margin-top:10px;line-height:1.8">${solvedToday.map(([k,n])=>{let x=subjTodayStat(k);return `${esc(n)} <b>${x.attempts}</b>문제 · ${x.rate}%`;}).join('<br>')}</div>` : `<div class="meta" style="margin-top:8px">아직 오늘 푼 문제가 없습니다.</div>`}
+    </div>
+  </section>` : ''}
+  ${last && SUBJ_ORDER.some(v=>v[0]===last) ? `<section class="section">
+    <button class="primary full" style="margin:0;padding:16px;font-size:16px" onclick="chooseSubject('${last}')">이어서: ${esc(subjName(last))}</button>
+  </section>` : ''}
+  ${groups.map(g => `<section class="section">
+    <div style="margin:4px 4px 8px"><b>${g}</b></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      ${SUBJ_ORDER.filter(v=>v[2]===g).map(([k,n]) => `<button class="secondary" style="margin:0;padding:16px 12px;text-align:left;${k===last?'border:2px solid var(--navy)':''}" onclick="chooseSubject('${k}')">
+        <b style="font-size:16px">${esc(n)}</b>${k===last?' <span class="badge blue">이어서</span>':''}<br>
+        <small class="meta">${cnt(k)!=null ? `${k==='sangbeop2026'?'OX·5지선다':'OX'} ${cnt(k)}문제` : ''}</small>
+      </button>`).join('')}
+    </div>
+  </section>`).join('')}`;
+}
 async function fetchBootstrap(){
   try {
-    const data = await api('/api/bootstrap');
+    const want = SUBJ;
+    const data = await api('/api/bootstrap' + (want ? '?subj=' + encodeURIComponent(want) : ''));
+    if (want !== SUBJ) return;   // 불러오는 사이 다른 과목을 고른 경우
+    if (Array.isArray(data.subjects)) subjectsList = data.subjects;
     if (data.app) appInfo = data.app;
-    if (Array.isArray(data.bank)) allBank = data.bank.filter(isOwnQ).map(prepQ);
+    allBank = Array.isArray(data.bank) ? data.bank.filter(isOwnQ).map(prepQ) : [];
     bank = allBank.filter(x => !(x.meta && (x.meta.hidden || x.meta.dupOf)));
     stats = data.stats || {};
     bookmarks = data.bookmarks || [];
     notes = data.notes || {};
     isAdmin = !!data.isAdmin;
-    settings = Object.assign({lastSubject:null,lastIndex:{},lastId:{},gradThreshold:0}, data.settings || {});
+    // 과목별 설정: 예전 설정(상법짱)은 상법(기말)으로 옮김
+    rootSettings = data.settings || {};
+    if(!rootSettings.subjects){
+      let old = Object.assign({}, rootSettings); delete old.lastSubj;
+      rootSettings = {subjects: {sangbeop2026: old}, lastSubj: rootSettings.lastSubj || null};
+    }
+    const base = {lastSubject:null,lastIndex:{},lastId:{},gradThreshold:(rootSettings.subjects.sangbeop2026||{}).gradThreshold||0};
+    settings = SUBJ ? (rootSettings.subjects[SUBJ] = Object.assign(base, rootSettings.subjects[SUBJ] || {})) : base;
     settings.lastIndex = settings.lastIndex || {}; settings.lastId = settings.lastId || {};
-    loaded = true;
+    subjectsLoaded = true;
+    loaded = !!SUBJ;
     if(currentUser) await loadDaily();
   } catch(e) {
     console.warn("서버 연결 대기 또는 로컬 오프라인 모드:", e);
@@ -2545,7 +2630,8 @@ function adminPage(){
   ${S.qPopup ? qPopupView() : ''}`;
 }
 function render(){
-  let fn={setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
+  if(!SUBJ && !["subjectPage","settingsPage","adminPage"].includes(S.screen)) S.screen = "subjectPage";
+  let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
   document.getElementById("app").innerHTML='<div class="app">'+fn()+'</div>';
 }
 function clearLogin(){
@@ -2571,6 +2657,7 @@ document.addEventListener("keydown", function(e){
   if(S.screen === "quizPage"){
     let q = S.queue && S.queue[S.qi]; if(!q) return;
     if((k === "p" || k === "P" || k === "ㅔ") && S.setupTimerEnabled && !S.submitted){ e.preventDefault(); toggleTimerPause(); return; }
+    if(k === "s" || k === "S" || k === "ㄴ"){ e.preventDefault(); toggleBook(q.id); return; }
     if(k === " " || k === "Spacebar"){
       if(S.submitted && !S.retryPrompt){ e.preventDefault(); nextQ(); }
       else if(!S.submitted && q.type !== "ox" && S.selected && S.selected.length){ e.preventDefault(); submitQ(); }
@@ -2638,12 +2725,12 @@ function explainBlockInner(q){
 // ===== 세트 결과 · 다시 풀기 · 문제 다시 보기 =====
 function getSetupPrefs(){
   if(settings.setupPrefs) return settings.setupPrefs;
-  try { let v = localStorage.getItem("sbj_setupPrefs"); return v ? JSON.parse(v) : null; } catch(e){ return null; }
+  try { let v = localStorage.getItem(lsKey("sbj_setupPrefs")); return v ? JSON.parse(v) : null; } catch(e){ return null; }
 }
 function saveSetupPrefs(){
   let pf = {learnMode:S.learnMode, count:S.setupCount, timerEnabled:!!S.setupTimerEnabled, timerSeconds:S.setupTimerSeconds};
   settings.setupPrefs = pf;
-  try { localStorage.setItem("sbj_setupPrefs", JSON.stringify(pf)); } catch(e){}
+  try { localStorage.setItem(lsKey("sbj_setupPrefs"), JSON.stringify(pf)); } catch(e){}
   saveSettings();
 }
 function beginSet(queue, retry){
@@ -2656,7 +2743,7 @@ function finishSet(){
   stopTimer();
   if(S.setBack === "setupPage"){   // 세트를 끝까지 풀었으면 홈의 '이어서 풀기' 숨김
     let ls = getLastSession();
-    if(ls && !ls.done){ ls.done = true; settings.lastSession = ls; try { localStorage.setItem("sbj_lastSession", JSON.stringify(ls)); } catch(e){} saveSettings(); }
+    if(ls && !ls.done){ ls.done = true; settings.lastSession = ls; try { localStorage.setItem(lsKey("sbj_lastSession"), JSON.stringify(ls)); } catch(e){} saveSettings(); }
   }
   S.screen = "setResultPage";
   render();
@@ -2677,7 +2764,7 @@ function restartSet(wrongOnly){
   S.queue = list; S.qi = 0; S.selected = []; S.submitted = false; S.retryPrompt = false; S.retrying = false;
   S.returnQuiz = null; S.setupTimerEnabled = !!S.setTimer;
   S.quizBack = S.setBack || "home";
-  S.quizLabel = (S.setBaseLabel || "상법") + (wrongOnly ? " · 오답 다시" : " · 다시 풀기");
+  S.quizLabel = (S.setBaseLabel || subjName(SUBJ)) + (wrongOnly ? " · 오답 다시" : " · 다시 풀기");
   beginSet(list, true);
   S.screen = "quizPage";
   render();
@@ -2769,7 +2856,7 @@ function exportStudy(){
   downloadFile(`상법짱_학습기록_${currentUser||'guest'}_${stamp()}.csv`, csv, "text/csv;charset=utf-8");
 }
 function exportStudyJson(){
-  let data = {app:"sangbeop2026", kind:"study", user:currentUser||null, exportedAt:new Date().toISOString(),
+  let data = {app:SUBJ, kind:"study", user:currentUser||null, exportedAt:new Date().toISOString(),
     stats, bookmarks, notes, daily, settings};
   downloadFile(`상법짱_학습기록백업_${currentUser||'guest'}_${stamp()}.json`, JSON.stringify(data, null, 1), "application/json");
 }
