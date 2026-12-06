@@ -43,7 +43,7 @@ button,input,textarea,select{font:inherit}button{cursor:pointer}
 .explain{border-top:1px solid #e2e6e3;margin-top:14px;padding-top:14px;line-height:1.65;white-space:pre-wrap}.note{margin-top:14px}.note input{width:100%;margin-top:6px;border:1px solid #dfe4e1;border-radius:9px;padding:10px}
 
 /* 하단 6탭 네비게이션 */
-.bottom{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(860px,100%);height:70px;background:#fff;border-top:1px solid #e5e8e6;display:grid;grid-template-columns:repeat(6,1fr);z-index:5}.bottom button{border:0;background:#fff;color:#555}.bottom small{display:block;margin-top:4px;font-size:10px}
+.bottom{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(860px,100%);height:70px;background:#fff;border-top:1px solid #e5e8e6;display:grid;grid-template-columns:repeat(7,1fr);z-index:5}.bottom button{border:0;background:#fff;color:#555}.bottom small{display:block;margin-top:4px;font-size:10px}
 .meta{font-size:12px;color:#777;line-height:1.6}
 .kpi{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}.kpi>div{background:#f7f8f7;border-radius:12px;padding:12px}.kpi b{display:block;font-size:18px}.kpi span{font-size:11px;color:#777}
 details{border:1px solid #e1e5e3;border-radius:12px;padding:10px 12px;margin-top:10px}summary{cursor:pointer;font-weight:700}
@@ -227,7 +227,7 @@ body{background:var(--paper);color:var(--ink);font-family:"Pretendard Variable",
 
 /* 하단 탭 */
 .bottom{height:64px;border-top:1px solid var(--line);background:rgba(255,255,255,.97);backdrop-filter:blur(6px)}
-.bottom button{background:transparent;color:var(--faint);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.bottom button{background:transparent;color:var(--faint);min-width:0;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .bottom button svg{width:22px;height:22px}
 .bottom button small{margin:0;font-size:10.5px;font-weight:600}
 .bottom button.on{color:var(--navy)}
@@ -250,6 +250,10 @@ body{background:var(--paper);color:var(--ink);font-family:"Pretendard Variable",
 .wrongCnt{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border:1px solid var(--line,#e3e3e3);border-radius:12px;background:#fff;cursor:pointer}
 .wrongCnt small{font-size:12px;color:#777;font-weight:600}.wrongCnt b{font-size:22px;color:var(--red,#c02b2b)}
 .wrongCnt.on{border-color:var(--red,#c02b2b);background:var(--redTint,#fff3f3)}
+.finalBtn{display:inline-flex;align-items:center;gap:3px;border:1px solid #e3e3e3;background:#fff;color:#9aa3b2;border-radius:10px;padding:6px 9px;font-size:12px;font-weight:700;cursor:pointer;vertical-align:middle;min-height:36px}
+.finalBtn svg{width:16px;height:16px}.finalBtn.on{color:#b26b00;border-color:#f0c36a;background:#fff4d6}.finalBtn.on svg{fill:#f5b301}
+.mixRow{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin:0 0 12px;cursor:pointer}.mixRow input{width:18px;height:18px}.mixRow small{color:#777;font-weight:500}
+.timerRow{display:flex;gap:8px;align-items:center;margin-top:8px}.timerRow select{padding:8px;border-radius:10px;border:1px solid #ddd;font-size:14px}
 .wrongUnitHead{font-size:13px;font-weight:800;margin:14px 2px 6px;color:#555}
 details{border-color:var(--line)}
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
@@ -380,7 +384,7 @@ let daily = [];
 let loaded = false, loadError = false;
 let stats = {};
 let settings = {lastSubject:null, lastIndex:{}, lastId:{}};
-let bookmarks = [];
+let bookmarks = [], finalChecks = [];
 let notes = {};
 let masterMeta = {version:6, bookTitle:"상법짱2026", processing:{lastSourcePage:null,hasIncompleteQuestion:false,incompleteQuestionId:null}, warnings:[]};
 
@@ -466,7 +470,7 @@ let S = {
   quizLabel: "", quizBack: "setupPage", returnQuiz: null,
   testType: "ox", testScope: "all", testExam: null, testOrder: "random",
   bankType: "all", bankLimit: 100,
-  wrongType: "all", showGraduated: false, wrongCnt: "all", wrongMode: "all", wrongSel: null, wrongSort: "unit", wrongOrder: (()=>{ try{ return localStorage.getItem("bsj_wrongOrder") || "seq"; }catch(e){ return "seq"; } })(),
+  wrongType: "all", showGraduated: false, wrongCnt: "all", wrongSort: "unit", poolKind: "wrong", pool: null, wrongOrder: (()=>{ try{ return localStorage.getItem("bsj_wrongOrder") || "seq"; }catch(e){ return "seq"; } })(),
   authMode: "login", authPassword2: "",
   sel: newSel(), testSel: newSel(), keyList: [], openUnits: {},
   bankF: {src:"", p1:"", p2:"", only:"", sort:"toc"}, qPopup: null, showSetupModal: false, explainOpen: {}, showSetupPopup: false,
@@ -761,6 +765,15 @@ function toggleBook(id){
   render();
 }
 
+function isFinal(id){ return finalChecks.includes(id); }
+function toggleFinal(id){
+  let on = !isFinal(id);
+  finalChecks = on ? [...finalChecks, id] : finalChecks.filter(x=>x!==id);
+  if(currentUser) api('/api/finalcheck', { method: 'POST', body: JSON.stringify({ id, on }) }).catch(e=>console.warn(e));
+  render();
+}
+function finalBtn(id){ let on = isFinal(id);
+  return `<button class="finalBtn ${on?'on':''}" onclick="toggleFinal('${esc(id)}')" title="막판체크 (키보드 F)" aria-label="막판체크">${ICON.flag}<span>막판</span></button>`; }
 function setNote(id,v){
   notes[id]=v;
   if(currentUser){
@@ -1218,15 +1231,17 @@ function roundStats(list){
   return {n: list.length, r1: c(1), r2: c(2), r3: c(3), p1: Math.round(c(1)/n*100), p2: Math.round(c(2)/n*100), p3: Math.round(c(3)/n*100)};
 }
 // 목록에서 바로 풀기 (오답·북마크·OX 연결)
-function startListQuiz(list, label, back){
+function startListQuiz(list, label, back, timerSec){
   if(!list.length){ alert("풀 문제가 없습니다."); return; }
   stopTimer();
   S.queue = list; S.qi = 0; S.selected = []; S.submitted = false; S.retryPrompt = false; S.retrying = false;
   S.quizLabel = label; S.quizBack = back || "home";
-  S.setupTimerEnabled = false;
+  S.setupTimerEnabled = !!timerSec;
+  if(timerSec) S.setupTimerSeconds = timerSec;
   S.returnQuiz = null; beginSet(list, false);
   S.screen = "quizPage";
   render();
+  if(timerSec) startTimerIfNeeded();
 }
 function startOxFromMcq(mcqId, back){
   let list = linkedOx(mcqId);
@@ -1330,6 +1345,7 @@ function quizPage(){
       <span class="meta"><b>${S.qi+1}</b> / ${S.queue.length} 문제 · 누적정답률 ${t.attempts?Math.round(t.correct/t.attempts*100):0}% (${t.attempts}회)</span>
       <span>
         ${currentUser ? `<button class="badge btn" onclick="openEdit('${esc(q.id)}')">수정</button>` : ''}
+        ${finalBtn(q.id)}
         <button class="starBtn ${bookmarks.includes(q.id)?'on':''}" onclick="toggleBook('${esc(q.id)}')" title="북마크 (키보드 S)" aria-label="북마크">${bookmarks.includes(q.id)?"★":"☆"}</button>
       </span>
     </div>
@@ -1436,7 +1452,7 @@ async function resetProgress(){
   catch(e){ alert("초기화 실패: " + e.message); return; }
   stats = {}; settings = {lastSubject:null, lastIndex:{}, lastId:{}, gradThreshold:0};
   rootSettings = {subjects:{}}; if(SUBJ) rootSettings.subjects[SUBJ] = settings;
-  bookmarks = []; notes = {}; daily = []; todayBySubj = [];
+  bookmarks = []; finalChecks = []; notes = {}; daily = []; todayBySubj = [];
   alert("학습기록이 초기화되었습니다.");
   render();
 }
@@ -1611,10 +1627,10 @@ function logoutUser(){
 // ===== v2: 범위 다중 선택 · 설정 내 로그인 =====
 // 선택 상태: {exams:[회차태그...], leaves:[목차 경로 문자열...]}
 function newSel(){ return {exams:[], leaves:[]}; }
-function selOf(target){ return target === "test" ? S.testSel : target === "wrong" ? S.wrongSel : S.sel; }
+function selOf(target){ return target === "test" ? S.testSel : target === "wrong" ? P().sel : S.sel; }
 // 목차·회차 선택기의 대상 문제 (setup: 단원별 풀기 / test: 테스트 / wrong: 오답노트)
 function pickerBase(target, qtype){
-  let base = target === "wrong" ? wrongBase() : bank;
+  let base = target === "wrong" ? poolBase() : bank;
   base = base.filter(q => qtype === "all" || q.type === qtype);
   if(target === "setup") base = base.filter(unitSrcOk);
   return base;
@@ -2133,64 +2149,106 @@ function qPopupView(){
     </div>
   </div>`;
 }
-// ---------- 오답노트 ----------
+// ---------- 오답노트 · 막판체크 (같은 화면 구조, S.poolKind로 구분) ----------
+// 과목·종류별 선택 상태
+function P(){
+  if(!S.pool) S.pool = {};
+  let k = S.poolKind;
+  if(!S.pool[k]) S.pool[k] = {mode: "all", sel: newSel(), mix: false};
+  return S.pool[k];
+}
+function lsGet(k, d){ try{ let v = localStorage.getItem(k); return v === null ? d : v; }catch(e){ return d; } }
+function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
 function wrongCntOk(q, c){ let w = st(q.id).wrong; return !c || c === "all" || (c === "3" ? w >= 3 : w === +c); }
-// 오답 대상(졸업 여부·오답 횟수 필터 반영, 유형 필터는 pickerBase에서)
+function isActiveWrong(q){ return st(q.id).wrong > 0 && (S.showGraduated ? isGraduated(q.id) : !isGraduated(q.id)); }
+// 오답 대상(졸업 여부·오답 횟수 필터 반영)
 function wrongBase(cntFilter){
   let c = cntFilter === undefined ? S.wrongCnt : cntFilter;
-  return bank.filter(q => st(q.id).wrong > 0 && (S.showGraduated ? isGraduated(q.id) : !isGraduated(q.id)) && wrongCntOk(q, c));
+  return bank.filter(q => isActiveWrong(q) && wrongCntOk(q, c));
 }
-function wrongSolveList(){
-  let base = pickerBase("wrong", S.wrongType);
-  if(S.wrongMode === "unit"){ let set = new Set(S.wrongSel.leaves); base = base.filter(q => set.has(leafKey(q.categoryPath))); }
-  else if(S.wrongMode === "exam"){ let set = new Set(S.wrongSel.exams); base = base.filter(q => q.meta && set.has(q.meta.examTag)); }
+// 현재 화면의 풀이 대상: 오답(+막판체크 섞기) / 막판체크(+오답 섞기)
+function poolBase(){
+  let mix = P().mix;
+  if(S.poolKind === "final") return bank.filter(q => isFinal(q.id) || (mix && isActiveWrong(q) && wrongCntOk(q, S.wrongCnt)));
+  return bank.filter(q => (isActiveWrong(q) && wrongCntOk(q, S.wrongCnt)) || (mix && isFinal(q.id)));
+}
+function poolSolveList(){
+  let base = pickerBase("wrong", S.wrongType), p = P();
+  if(p.mode === "unit"){ let set = new Set(p.sel.leaves); base = base.filter(q => set.has(leafKey(q.categoryPath))); }
+  else if(p.mode === "exam"){ let set = new Set(p.sel.exams); base = base.filter(q => q.meta && set.has(q.meta.examTag)); }
   return base;
 }
-function setWrongCnt(c){ S.wrongCnt = S.wrongCnt === c ? "all" : c; S.wrongSel = newSel(); render(); }
-function setWrongOrder(o){ S.wrongOrder = o; try{ localStorage.setItem("bsj_wrongOrder", o); }catch(e){} render(); }
-function setWrongMode(m){ S.wrongMode = m; S.wrongSel = newSel(); render(); }
-function startWrongQuiz(){
-  let list = wrongSolveList();
-  if(!list.length){ alert(S.wrongMode === "all" ? "풀 오답 문제가 없습니다." : (S.wrongMode === "unit" ? "단원을 선택하세요." : "회차를 선택하세요.")); return; }
-  let cntName = {"1":"1회 오답","2":"2회 오답","3":"3회 이상 오답"}[S.wrongCnt] || "오답";
-  let scope = S.wrongMode === "unit" ? (S.wrongSel.leaves.length <= 1 ? S.wrongSel.leaves.map(k=>k.split(" > ").slice(-1)[0]).join("") : `${S.wrongSel.leaves[0].split(" > ").slice(-1)[0]} 외 ${S.wrongSel.leaves.length-1}개`)
-    : S.wrongMode === "exam" ? `${S.wrongSel.exams.length}개 회차` : "전체";
-  if(S.wrongOrder === "random") list = shuffleArray(list.slice());
-  startListQuiz(list, `${cntName} · ${scope}${S.wrongOrder === "random" ? " · 랜덤" : ""}`, "wrongPage");
+function setWrongCnt(c){ S.wrongCnt = S.wrongCnt === c ? "all" : c; P().sel = newSel(); render(); }
+function setPoolMode(m){ P().mode = m; P().sel = newSel(); render(); }
+function togglePoolMix(){ P().mix = !P().mix; P().sel = newSel(); render(); }
+function setWrongOrder(o){ lsSet("bsj_wrongOrder", o); render(); }
+function poolTimer(){ return parseInt(lsGet("bsj_poolTimer", "0")) || 0; }
+function setPoolTimer(v){ lsSet("bsj_poolTimer", String(v)); render(); }
+function startPoolQuiz(){
+  let list = poolSolveList(), p = P();
+  if(!list.length){ alert(p.mode === "all" ? "풀 문제가 없습니다." : (p.mode === "unit" ? "단원을 선택하세요." : "회차를 선택하세요.")); return; }
+  let rnd = lsGet("bsj_wrongOrder", "seq") === "random";
+  if(rnd) list = shuffleArray(list.slice());
+  let name = S.poolKind === "final" ? (p.mix ? "막판체크+오답" : "막판체크")
+    : (({"1":"1회 오답","2":"2회 오답","3":"3회 이상 오답"}[S.wrongCnt] || "오답") + (p.mix ? "+막판체크" : ""));
+  let L = p.sel.leaves;
+  let scope = p.mode === "unit" ? (L.length <= 1 ? L.map(k=>k.split(" > ").slice(-1)[0]).join("") : `${L[0].split(" > ").slice(-1)[0]} 외 ${L.length-1}개`)
+    : p.mode === "exam" ? `${p.sel.exams.length}개 회차` : "전체";
+  startListQuiz(list, `${name} · ${scope}${rnd ? " · 랜덤" : ""}`, S.poolKind === "final" ? "finalPage" : "wrongPage", poolTimer());
 }
-function wrongPage(){
-  if(!SUBJ) return noSubjPage("오답노트", "wrongPage");
-  if(!S.wrongSel) S.wrongSel = newSel();
-  let typed = wrongBase("all").filter(q => S.wrongType === "all" || q.type === S.wrongType);
+function wrongPage(){ S.poolKind = "wrong"; return poolPage(); }
+function finalPage(){ S.poolKind = "final"; return poolPage(); }
+function poolPage(){
+  let kind = S.poolKind, isW = kind === "wrong", title = isW ? "오답노트" : "막판체크", target = isW ? "wrongPage" : "finalPage";
+  if(!SUBJ) return noSubjPage(title, target);
+  let p = P();
+  let typeOk = q => S.wrongType === "all" || q.type === S.wrongType;
+  let typed = wrongBase("all").filter(typeOk);
   let c1 = typed.filter(q => st(q.id).wrong === 1).length, c2 = typed.filter(q => st(q.id).wrong === 2).length, c3 = typed.filter(q => st(q.id).wrong >= 3).length;
+  let finals = bank.filter(q => isFinal(q.id) && typeOk(q)).length;
   let n = gradThreshold();
   let grads = bank.filter(q => st(q.id).wrong > 0 && isGraduated(q.id)).length;
   let box = (k, label, v) => `<button class="wrongCnt ${S.wrongCnt===k?'on':''}" onclick="setWrongCnt('${k}')"><small>${label}</small><b>${v}</b></button>`;
-  let modes = [["all","전체 오답"],["unit","단원별"]].concat(hasExams() ? [["exam","회차별"]] : []);
-  let list = wrongSolveList();
-  return topBar("오답노트")+`<section class="title" style="padding-bottom:0">${subjChips('wrongPage')}</section><section class="title"><h1>오답노트 · ${esc(subjName(SUBJ))}</h1>
-    <p>${S.showGraduated?'졸업한 문제':'남은 오답'} ${typed.length}문제${n?` · 졸업 ${grads}문제 (연속 ${n}회 정답 시 졸업)`:''} · 횟수 칸을 누르면 그 횟수만 골라 풉니다</p></section>
+  let showCnt = isW || p.mix;
+  let modes = [["all", isW ? "전체 오답" : "전체"],["unit","단원별"]].concat(hasExams() ? [["exam","회차별"]] : []);
+  let list = poolSolveList();
+  let rnd = lsGet("bsj_wrongOrder", "seq") === "random", tsec = poolTimer();
+  let head = isW
+    ? `${S.showGraduated?'졸업한 문제':'남은 오답'} ${typed.length}문제 · 막판체크 ${finals}문제${n?` · 졸업 ${grads}문제 (연속 ${n}회 정답 시 졸업)`:''}`
+    : `막판체크 ${finals}문제 · 남은 오답 ${typed.length}문제 · 문제 화면의 🚩막판 버튼(키보드 F)으로 담습니다`;
+  return topBar(title)+`<section class="title" style="padding-bottom:0">${subjChips(target)}</section><section class="title"><h1>${title} · ${esc(subjName(SUBJ))}</h1>
+    <p>${head}</p></section>
   <section class="section">
     <div class="segmentedControl" style="margin:0 0 10px;${hasMcq()?'':'display:none'}">
-      ${[["all","전체"],["ox","OX"],["mcq","5지선다"]].map(([k,nm])=>`<button class="${S.wrongType===k?'active':''}" onclick="S.wrongType='${k}';S.wrongSel=newSel();render()">${nm}</button>`).join('')}
+      ${[["all","전체"],["ox","OX"],["mcq","5지선다"]].map(([k,nm])=>`<button class="${S.wrongType===k?'active':''}" onclick="S.wrongType='${k}';P().sel=newSel();render()">${nm}</button>`).join('')}
     </div>
-    <div class="wrongCnts">${box("1","1회 오답",c1)}${box("2","2회 오답",c2)}${box("3","3회 이상",c3)}</div>
-    ${n ? `<button class="secondary full" style="margin:0 0 12px" onclick="S.showGraduated=!S.showGraduated;S.wrongSel=newSel();render()">${S.showGraduated?'남은 오답 보기':'졸업한 문제 보기'}</button>` : ''}
+    <label class="mixRow"><input type="checkbox" ${p.mix?'checked':''} onchange="togglePoolMix()"> ${isW ? `막판체크 문제도 섞어 풀기 <small>(${finals}문제)</small>` : `오답 문제도 섞어 풀기 <small>(${typed.length}문제)</small>`}</label>
+    ${showCnt ? `<div class="wrongCnts">${box("1","1회 오답",c1)}${box("2","2회 오답",c2)}${box("3","3회 이상",c3)}</div>
+    ${!isW ? `<p class="meta" style="margin:-6px 0 10px">횟수 칸을 누르면 섞는 오답을 그 횟수로 좁힙니다</p>` : `<p class="meta" style="margin:-6px 0 10px">횟수 칸을 누르면 그 횟수 오답만 골라 풉니다</p>`}
+    ${n ? `<button class="secondary full" style="margin:0 0 12px" onclick="S.showGraduated=!S.showGraduated;P().sel=newSel();render()">${S.showGraduated?'남은 오답 보기':'졸업한 문제 보기'}</button>` : ''}` : ''}
     <div class="segmentedControl" style="margin:4px 0 10px">
-      ${modes.map(([k,nm])=>`<button class="${S.wrongMode===k?'active':''}" onclick="setWrongMode('${k}')">${nm}</button>`).join('')}
+      ${modes.map(([k,nm])=>`<button class="${p.mode===k?'active':''}" onclick="setPoolMode('${k}')">${nm}</button>`).join('')}
     </div>
-    ${S.wrongMode === "unit" ? renderUnitPicker("wrong", S.wrongType) : S.wrongMode === "exam" ? renderExamPicker("wrong", S.wrongType) : ''}
+    ${p.mode === "unit" ? renderUnitPicker("wrong", S.wrongType) : p.mode === "exam" ? renderExamPicker("wrong", S.wrongType) : ''}
     <div class="segmentedControl" style="margin:12px 0 0">
-      <button class="${S.wrongOrder!=='random'?'active':''}" onclick="setWrongOrder('seq')">순서대로 풀기</button>
-      <button class="${S.wrongOrder==='random'?'active':''}" onclick="setWrongOrder('random')">랜덤 풀기</button>
+      <button class="${!rnd?'active':''}" onclick="setWrongOrder('seq')">순서대로 풀기</button>
+      <button class="${rnd?'active':''}" onclick="setWrongOrder('random')">랜덤 풀기</button>
     </div>
-    <button class="primary full" style="margin-top:10px" onclick="startWrongQuiz()" ${list.length?'':'disabled'}>오답 문제 풀기 (${list.length}문제)</button>
-    <button class="secondary full" style="margin-top:8px" onclick="go('wrongListPage')">오답 문제 보기 →</button>
+    <div class="timerRow">
+      <div class="segmentedControl" style="margin:0;flex:1">
+        <button class="${!tsec?'active':''}" onclick="setPoolTimer(0)">시간 무제한</button>
+        <button class="${tsec?'active':''}" onclick="setPoolTimer(${tsec||30})">제한시간</button>
+      </div>
+      ${tsec ? `<select onchange="setPoolTimer(this.value)">${[10,15,20,30,45,60,90,120].map(v=>`<option value="${v}" ${v===tsec?'selected':''}>문제당 ${v}초</option>`).join('')}</select>` : ''}
+    </div>
+    <button class="primary full" style="margin-top:10px" onclick="startPoolQuiz()" ${list.length?'':'disabled'}>${isW?'오답':'막판체크'} 문제 풀기 (${list.length}문제)</button>
+    <button class="secondary full" style="margin-top:8px" onclick="go('wrongListPage')">${isW?'오답':'막판체크'} 문제 보기 →</button>
   </section>${bottom()}`;
 }
 function wrongListPage(){
-  if(!SUBJ) return noSubjPage("오답노트", "wrongPage");
-  let arr = wrongBase().filter(q => S.wrongType === "all" || q.type === S.wrongType);
+  let isW = S.poolKind !== "final", back = isW ? "wrongPage" : "finalPage";
+  if(!SUBJ) return noSubjPage(isW ? "오답노트" : "막판체크", back);
+  let arr = poolBase().filter(q => S.wrongType === "all" || q.type === S.wrongType);
   let idx = bankIndex();
   let sortK = S.wrongSort || "unit";
   arr = arr.slice().sort(sortK === "cnt" ? ((a,b)=>(st(b.id).wrong - st(a.id).wrong) || (idx[a.id]-idx[b.id])) : ((a,b)=>idx[a.id]-idx[b.id]));
@@ -2201,25 +2259,28 @@ function wrongListPage(){
     let head = sortK === "unit" && top !== lastTop ? `<div class="wrongUnitHead">${esc(top)}</div>` : "";
     lastTop = top;
     return head + `<div class="listItem clickable" onclick="openQPopup('${esc(q.id)}')">
-    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">
-      <span class="badge red">오답 ${t.wrong}회</span>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;align-items:center">
+      ${t.wrong>0?`<span class="badge red">오답 ${t.wrong}회</span>`:''}
+      ${isFinal(q.id)?`<span class="badge" style="background:#fff4d6;color:#8a5a00">🚩 막판</span>`:''}
       ${hasMcq()?`<span class="badge gray">${q.type==='ox'?'OX':'5지선다'}</span>`:''}
       ${q.meta&&q.meta.exam?`<span class="badge gray">${esc(q.meta.exam)}</span>`:''}
-      ${isGraduated(q.id)?`<span class="badge good">졸업</span>`:''}
+      ${isGraduated(q.id)&&t.wrong>0?`<span class="badge good">졸업</span>`:''}
       ${notes[q.id]?`<span class="badge blue">메모</span>`:''}
+      <span style="margin-left:auto" onclick="event.stopPropagation()">${finalBtn(q.id)}</span>
     </div>
     <small style="color:#777">${esc(path.slice(1).join(" > ") || top)}</small>
     <p style="white-space:pre-wrap;margin:6px 0"><b>${esc(q.text.length>220?q.text.slice(0,220)+'…':q.text)}</b></p>
     <small>풀이 ${t.attempts}회 · 오답 ${t.wrong}회 · 연속 정답 ${t.streak||0}회</small>
   </div>`;}).join('');
-  return topBar("오답 문제 보기", "wrongPage")+`<section class="title"><h1>오답 문제 · ${esc(subjName(SUBJ))}</h1><p>${arr.length}문제 · 문제를 누르면 정답·해설이 열립니다</p></section>
+  let showCnt = isW || P().mix;
+  return topBar(isW ? "오답 문제 보기" : "막판체크 문제 보기", back)+`<section class="title"><h1>${isW?'오답':'막판체크'} 문제 · ${esc(subjName(SUBJ))}</h1><p>${arr.length}문제${P().mix?(isW?' (막판체크 포함)':' (오답 포함)'):''} · 문제를 누르면 정답·해설이 열립니다</p></section>
   <section class="section">
     <div class="segmentedControl" style="margin:0 0 8px">
       <button class="${sortK==='unit'?'active':''}" onclick="S.wrongSort='unit';render()">단원순</button>
       <button class="${sortK==='cnt'?'active':''}" onclick="S.wrongSort='cnt';render()">오답 많은 순</button>
     </div>
-    <div class="segmentedControl" style="margin:0 0 12px">${cntChip("all","전체")}${cntChip("1","1회")}${cntChip("2","2회")}${cntChip("3","3회 이상")}</div>
-    ${items || `<div class="empty">오답이 없습니다.</div>`}
+    ${showCnt ? `<div class="segmentedControl" style="margin:0 0 12px">${cntChip("all","전체")}${cntChip("1","1회")}${cntChip("2","2회")}${cntChip("3","3회 이상")}</div>` : ''}
+    ${items || `<div class="empty">${isW?'오답이':'막판체크한 문제가'} 없습니다.</div>`}
   </section>${bottom()}${S.qPopup ? qPopupView() : ''}`;
 }
 
@@ -2456,6 +2517,7 @@ function startTestExam(){
 
 // ===== v5: 아이콘(SVG)·탭 =====
 const ICON = {
+  flag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>',
   home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>',
   test:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   bank:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>',
@@ -2470,8 +2532,8 @@ function topBar(t, b="home"){
   return `<header class="top"><button class="back" aria-label="뒤로" onclick="go('${b}')" style="display:flex;align-items:center">${ICON.back.replace('<svg ','<svg width="22" height="22" ')}</button><b>${esc(t)}</b><span style="width:38px"></span></header>`;
 }
 function bottom(){
-  let tabs = [["subjectPage","home","홈"],["testSetupPage","test","테스트"],["bankPage","bank","문제은행"],["wrongPage","wrong","오답"],["bookmarkPage","star","북마크"],["settingsPage","gear","설정"]];
-  return `<nav class="bottom">${tabs.map(([sc,ic,label])=>`<button class="${(S.screen===sc||(sc==='subjectPage'&&S.screen==='home')||(sc==='wrongPage'&&S.screen==='wrongListPage'))?'on':''}" onclick="go('${sc}')" aria-label="${label}">${ICON[ic]}<small>${label}</small></button>`).join('')}</nav>`;
+  let tabs = [["subjectPage","home","홈"],["testSetupPage","test","테스트"],["bankPage","bank","문제은행"],["wrongPage","wrong","오답"],["finalPage","flag","막판"],["bookmarkPage","star","북마크"],["settingsPage","gear","설정"]];
+  return `<nav class="bottom">${tabs.map(([sc,ic,label])=>`<button class="${(S.screen===sc||(sc==='subjectPage'&&S.screen==='home')||(S.screen==='wrongListPage'&&sc===(S.poolKind==='final'?'finalPage':'wrongPage')))?'on':''}" onclick="go('${sc}')" aria-label="${label}">${ICON[ic]}<small>${label}</small></button>`).join('')}</nav>`;
 }
 
 // ===== v6: 관리자 모드 · 풀이 설정 한 줄 =====
@@ -2592,7 +2654,7 @@ async function chooseSubject(key, target){
   try { localStorage.setItem("bsj_subj", key); } catch(e){}
   loaded = false; loadError = false; bank = []; allBank = []; stats = {};
   appInfo = {title: subjName(key), exams: [], categoryOrder: []};
-  S.sel = newSel(); S.testSel = newSel(); S.wrongSel = newSel(); S.wrongMode = "all"; S.wrongCnt = "all"; S.search = ""; S.bankLimit = 100;
+  S.sel = newSel(); S.testSel = newSel(); S.pool = null; S.wrongCnt = "all"; S.search = ""; S.bankLimit = 100;
   S.bankF = {src:"", p1:"", p2:"", only:"", sort:"toc"}; S.bankType = "all";
   S.homeType = "ox"; S.homeMode = key === "sangbeop2026" ? "exam" : "unit";
   S.setupType = "ox"; S.testType = "ox"; S.testScope = "all"; S.openUnits = {};
@@ -2657,6 +2719,7 @@ async function fetchBootstrap(){
     bank = allBank.filter(x => !(x.meta && (x.meta.hidden || x.meta.dupOf)));
     stats = data.stats || {};
     bookmarks = data.bookmarks || [];
+    finalChecks = data.finalChecks || [];
     notes = data.notes || {};
     isAdmin = !!data.isAdmin;
     // 과목별 설정: 예전 설정(상법짱)은 상법(기말)으로 옮김
@@ -2783,15 +2846,15 @@ function adminPage(){
   ${S.qPopup ? qPopupView() : ''}`;
 }
 function render(){
-  if(!SUBJ && !["subjectPage","settingsPage","adminPage","bankPage","testSetupPage","wrongPage","wrongListPage","bookmarkPage"].includes(S.screen)) S.screen = "subjectPage";
+  if(!SUBJ && !["subjectPage","settingsPage","adminPage","bankPage","testSetupPage","wrongPage","finalPage","wrongListPage","bookmarkPage"].includes(S.screen)) S.screen = "subjectPage";
   if(S.screen === "bankPage" && !bankAllOn){ applyBankAll(); loadAllSubjects(); }
-  let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,wrongListPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
+  let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,finalPage,wrongListPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
   document.getElementById("app").innerHTML='<div class="app">'+fn()+'</div>';
 }
 function clearLogin(){
   currentUser = null; authToken = null; isAdmin = false;
   localStorage.removeItem("law_quiz_user"); localStorage.removeItem("law_quiz_token");
-  stats = {}; bookmarks = []; notes = {}; daily = [];
+  stats = {}; bookmarks = []; finalChecks = []; notes = {}; daily = [];
 }
 
 // 해설이 5줄을 넘으면 접기/펼치기
@@ -2812,6 +2875,7 @@ document.addEventListener("keydown", function(e){
     let q = S.queue && S.queue[S.qi]; if(!q) return;
     if((k === "p" || k === "P" || k === "ㅔ") && S.setupTimerEnabled && !S.submitted){ e.preventDefault(); toggleTimerPause(); return; }
     if(k === "s" || k === "S" || k === "ㄴ"){ e.preventDefault(); toggleBook(q.id); return; }
+    if(k === "f" || k === "F" || k === "ㄹ"){ e.preventDefault(); toggleFinal(q.id); return; }
     if(k === " " || k === "Spacebar"){
       if(S.submitted && !S.retryPrompt){ e.preventDefault(); nextQ(); }
       else if(!S.submitted && q.type !== "ox" && S.selected && S.selected.length){ e.preventDefault(); submitQ(); }
