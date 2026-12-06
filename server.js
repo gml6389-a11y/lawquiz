@@ -98,8 +98,8 @@ const SUBJECTS = [
   { key: 'admin', name: '행정법', group: '공법' },
   { key: 'civil', name: '민법', group: '민사법' },
   { key: 'civpro', name: '민사소송법', group: '민사법' },
-  { key: 'combar', name: '상법(변시)', group: '민사법' },
-  { key: 'sangbeop2026', name: '상법(기말)', group: '민사법' },
+  { key: 'combar', name: '상법(푸에테)', group: '민사법' },
+  { key: 'sangbeop2026', name: '상법(기말대비용)', group: '민사법' },
   { key: 'crim', name: '형법', group: '형사법' },
   { key: 'crimpro', name: '형사소송법', group: '형사법' }
 ];

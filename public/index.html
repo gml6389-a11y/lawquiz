@@ -246,6 +246,11 @@ body{background:var(--paper);color:var(--ink);font-family:"Pretendard Variable",
 .timerBox{background:var(--redTint);border-color:#EBC9C6}
 .timerProgress span{background:var(--red)}
 .timerText{color:var(--red)}
+.wrongCnts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+.wrongCnt{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border:1px solid var(--line,#e3e3e3);border-radius:12px;background:#fff;cursor:pointer}
+.wrongCnt small{font-size:12px;color:#777;font-weight:600}.wrongCnt b{font-size:22px;color:var(--red,#c02b2b)}
+.wrongCnt.on{border-color:var(--red,#c02b2b);background:var(--redTint,#fff3f3)}
+.wrongUnitHead{font-size:13px;font-weight:800;margin:14px 2px 6px;color:#555}
 details{border-color:var(--line)}
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
 
@@ -323,7 +328,7 @@ let allBank = [];
 let appInfo = {title:"변시짱", exams:[], categoryOrder:[], version:""};
 // 변시짱: 현재 과목, 과목 목록, 과목별 설정 묶음
 let SUBJ = null, subjectsList = [], rootSettings = {}, todayBySubj = [], subjectsLoaded = false;
-const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(변시)","민사법"],["sangbeop2026","상법(기말)","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"]];
+const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(푸에테)","민사법"],["sangbeop2026","상법(기말대비용)","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"]];
 function subjName(k){ let x = SUBJ_ORDER.find(v=>v[0]===k); return x ? x[1] : k; }
 function lsKey(k){ return SUBJ && SUBJ !== "sangbeop2026" ? k + "_" + SUBJ : k; }
 const FS_LEVELS = [["0.9","작게"],["1","보통"],["1.15","크게"]];
@@ -461,7 +466,7 @@ let S = {
   quizLabel: "", quizBack: "setupPage", returnQuiz: null,
   testType: "ox", testScope: "all", testExam: null, testOrder: "random",
   bankType: "all", bankLimit: 100,
-  wrongType: "all", showGraduated: false,
+  wrongType: "all", showGraduated: false, wrongCnt: "all", wrongMode: "all", wrongSel: null, wrongSort: "unit",
   authMode: "login", authPassword2: "",
   sel: newSel(), testSel: newSel(), keyList: [], openUnits: {},
   bankF: {src:"", p1:"", p2:"", only:"", sort:"toc"}, qPopup: null, showSetupModal: false, explainOpen: {}, showSetupPopup: false,
@@ -1307,12 +1312,12 @@ function quizPage(){
     <div class="progress"><span style="width:${pct}%"></span></div>
     ${S.returnQuiz ? `<div class="notice" style="margin-top:10px">5지선다 문제의 지문을 OX로 푸는 중입니다. 끝나면 원래 문제로 돌아갑니다. <button class="badge btn" onclick="returnToMcq()">지금 돌아가기</button></div>` : ''}
 
-    ${S.setupTimerEnabled && !S.submitted ? `
-      <div id="timerBox" class="timerBox${S.timerPaused?' paused':''}">
+    ${S.setupTimerEnabled ? `
+      <div id="timerBox" class="timerBox${S.timerPaused||S.submitted?' paused':''}">
         <span style="font-size:12px;font-weight:700;color:#9b2a2a">제한시간</span>
         <span style="display:flex;align-items:center;gap:8px">
           <span id="timerDisplay" class="timerText">${S.timeLeft}초</span>
-          <button id="timerPauseBtn" class="timerPause" onclick="toggleTimerPause()" title="키보드 P">${S.timerPaused?'▶ 계속':'❚❚ 일시정지'}<span class="kbdHint" style="margin-left:6px">P</span></button>
+          <button id="timerPauseBtn" class="timerPause" onclick="toggleTimerPause()" title="키보드 P" style="${S.submitted?'visibility:hidden':''}">${S.timerPaused?'▶ 계속':'❚❚ 일시정지'}<span class="kbdHint" style="margin-left:6px">P</span></button>
         </span>
       </div>
       <div class="timerProgress">
@@ -1605,7 +1610,14 @@ function logoutUser(){
 // ===== v2: 범위 다중 선택 · 설정 내 로그인 =====
 // 선택 상태: {exams:[회차태그...], leaves:[목차 경로 문자열...]}
 function newSel(){ return {exams:[], leaves:[]}; }
-function selOf(target){ return target === "test" ? S.testSel : S.sel; }
+function selOf(target){ return target === "test" ? S.testSel : target === "wrong" ? S.wrongSel : S.sel; }
+// 목차·회차 선택기의 대상 문제 (setup: 단원별 풀기 / test: 테스트 / wrong: 오답노트)
+function pickerBase(target, qtype){
+  let base = target === "wrong" ? wrongBase() : bank;
+  base = base.filter(q => qtype === "all" || q.type === qtype);
+  if(target === "setup") base = base.filter(unitSrcOk);
+  return base;
+}
 function leafKey(path){ return (path && path.length ? path : ["기본단원"]).join(" > "); }
 // onclick 안에 긴 한글 경로를 넣지 않도록 번호로 바꿔 전달
 function kid(key){ let i = S.keyList.indexOf(key); if(i < 0){ S.keyList.push(key); i = S.keyList.length - 1; } return i; }
@@ -1660,15 +1672,16 @@ function toggleExam(target, tag){
 }
 function toggleExamGroup(target, type, qtype){
   let sel = selOf(target);
-  let tags = examList().filter(e => (type === "all" || e.type === type) && bank.some(q => q.type === qtype && q.meta && q.meta.examTag === e.tag)).map(e=>e.tag);
+  let pb = pickerBase(target, qtype);
+  let tags = examList().filter(e => (type === "all" || e.type === type) && pb.some(q => q.meta && q.meta.examTag === e.tag)).map(e=>e.tag);
   let allOn = tags.length && tags.every(t => sel.exams.includes(t));
   if(allOn) sel.exams = sel.exams.filter(t => !tags.includes(t));
   else tags.forEach(t => { if(!sel.exams.includes(t)) sel.exams.push(t); });
   render();
 }
 function renderExamPicker(target, qtype){
-  let sel = selOf(target), exams = examList();
-  let cnt = tag => bank.filter(q => q.type === qtype && q.meta && q.meta.examTag === tag).length;
+  let sel = selOf(target), exams = examList(), pb = pickerBase(target, qtype);
+  let cnt = tag => pb.filter(q => q.meta && q.meta.examTag === tag).length;
   let group = (type, title, sub) => {
     let list = exams.filter(e => e.type === type && cnt(e.tag) > 0);
     if(!list.length) return "";
@@ -1679,8 +1692,8 @@ function renderExamPicker(target, qtype){
         <button class="badge btn ${allOn?'blue':''}" onclick="toggleExamGroup('${target}','${type}','${qtype}')">${allOn?'✓ 전체 해제':'전체 선택'}</button>
       </div>
       <div class="chips">${list.map(e => {
-        let on = sel.exams.includes(e.tag), s = solvedCount(bank.filter(q=>q.type===qtype&&q.meta&&q.meta.examTag===e.tag));
-        return `<button class="${on?'active':''}" onclick="toggleExam('${target}','${esc(e.tag)}')">${on?'✓ ':''}${esc(examShort(e))} <small>${s}/${cnt(e.tag)}</small></button>`;
+        let on = sel.exams.includes(e.tag), s = solvedCount(pb.filter(q=>q.meta&&q.meta.examTag===e.tag));
+        return `<button class="${on?'active':''}" onclick="toggleExam('${target}','${esc(e.tag)}')">${on?'✓ ':''}${esc(examShort(e))} <small>${target==='wrong'?cnt(e.tag)+'문제':s+'/'+cnt(e.tag)}</small></button>`;
       }).join('')}</div>
     </div>`;
   };
@@ -1694,9 +1707,9 @@ function renderExamPicker(target, qtype){
 function solvedCount(list){ return list.filter(q => st(q.id).attempts > 0).length; }
 
 // ---------- 목차 다중 선택 ----------
-function leavesUnder(qtype, prefix){
+function leavesUnder(target, qtype, prefix){
   let keys = new Set();
-  bank.forEach(q => { if(q.type !== qtype) return; let k = leafKey(q.categoryPath); if(k === prefix || k.startsWith(prefix + " > ")) keys.add(k); });
+  pickerBase(target, qtype).forEach(q => { let k = leafKey(q.categoryPath); if(k === prefix || k.startsWith(prefix + " > ")) keys.add(k); });
   return [...keys];
 }
 function toggleLeaf(target, id){
@@ -1706,7 +1719,7 @@ function toggleLeaf(target, id){
 }
 function toggleNode(target, id, qtype){
   let prefix = S.keyList[id], sel = selOf(target);
-  let keys = leavesUnder(qtype, prefix);
+  let keys = leavesUnder(target, qtype, prefix);
   let allOn = keys.length && keys.every(k => sel.leaves.includes(k));
   if(allOn) sel.leaves = sel.leaves.filter(k => !keys.includes(k));
   else keys.forEach(k => { if(!sel.leaves.includes(k)) sel.leaves.push(k); });
@@ -1714,7 +1727,7 @@ function toggleNode(target, id, qtype){
 }
 function toggleAllUnits(target, qtype){
   let sel = selOf(target);
-  let keys = [...new Set(bank.filter(q=>q.type===qtype).map(q=>leafKey(q.categoryPath)))];
+  let keys = [...new Set(pickerBase(target, qtype).map(q=>leafKey(q.categoryPath)))];
   let allOn = keys.length && keys.every(k => sel.leaves.includes(k));
   sel.leaves = allOn ? [] : keys;
   render();
@@ -1918,18 +1931,23 @@ function toggleUnitOpen(target, id){
 }
 function renderUnitPicker(target, qtype){
   let sel = selOf(target);
-  let base = bank.filter(q => q.type === qtype);
-  if(target === "setup") base = base.filter(unitSrcOk);
+  let base = pickerBase(target, qtype);
   let tree = buildTocTree(null, null, base);
   let selected = new Set(sel.leaves);
+  // 1회독 기준 진도: 단원별로 한 번 이상 푼 문제 수
+  let showProg = target !== "wrong", solvedBy = {};
+  if(showProg) base.forEach(q => { if(!(st(q.id).attempts > 0)) return; let p = (q.categoryPath && q.categoryPath.length) ? q.categoryPath : ["기본단원"];
+    for(let i=1;i<=p.length;i++){ let k = p.slice(0,i).join(" > "); solvedBy[k] = (solvedBy[k]||0) + 1; } });
+  let prog = node => { if(!showProg) return `${node.count}문제`; let d = solvedBy[leafKey(node.path)]||0;
+    return `${d}/${node.count} · ${Math.round(d/(node.count||1)*100)}%`; };
   let nodeState = node => {
-    let keys = leavesUnder(qtype, leafKey(node.path));
+    let keys = leavesUnder(target, qtype, leafKey(node.path));
     let on = keys.filter(k => selected.has(k)).length;
     return {all: keys.length > 0 && on === keys.length, on, total: keys.length};
   };
   let chip = node => {
     let k = leafKey(node.path), on = selected.has(k);
-    return `<button class="${on?'active':''}" onclick="toggleLeaf('${target}',${kid(k)})">${on?'✓ ':''}${esc(node.name)} <small>(${node.count})</small></button>`;
+    return `<button class="${on?'active':''}" onclick="toggleLeaf('${target}',${kid(k)})">${on?'✓ ':''}${esc(node.name)} <small>(${prog(node)})</small></button>`;
   };
   let every = Object.keys(tree).length > 0 && Object.keys(tree).every(k => nodeState(tree[k]).all);
   return `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
@@ -1943,7 +1961,7 @@ function renderUnitPicker(target, qtype){
         <button class="unitHead" onclick="toggleUnitOpen('${target}',${kid(n1.name)})">
           <span class="chev2">${open?'▼':'▶'}</span>
           <b>${esc(n1.name)}</b>
-          <small style="color:#777">${n1.count}문제${s1.on?` · <span style="color:#173d2a;font-weight:700">${s1.all?'전체':s1.on+'개 단원'} 선택</span>`:''}</small>
+          <small style="color:#777">${prog(n1)}${s1.on?` · <span style="color:#173d2a;font-weight:700">${s1.all?'전체':s1.on+'개 단원'} 선택</span>`:''}</small>
         </button>
         <button class="badge btn ${s1.all?'blue':''}" style="white-space:nowrap" onclick="toggleNode('${target}',${kid(leafKey(n1.path))},'${qtype}')">${s1.all?'✓ 전체 해제':'전체 선택'}</button>
       </div>
@@ -1955,7 +1973,7 @@ function renderUnitPicker(target, qtype){
           let s2 = nodeState(n2);
           return `<div class="tocSubBox" style="width:100%">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px">
-              <span style="font-size:13px;font-weight:700">${esc(n2.name)} (${n2.count})</span>
+              <span style="font-size:13px;font-weight:700">${esc(n2.name)} <small style="color:#777;font-weight:600">(${prog(n2)})</small></span>
               <button class="badge btn ${s2.all?'blue':''}" onclick="toggleNode('${target}',${kid(leafKey(n2.path))},'${qtype}')">${s2.all?'✓ 해제':'전체 선택'}</button>
             </div>
             <div class="chips">${kids.map(k3 => chip(n2.children[k3])).join('')}</div>
@@ -2114,30 +2132,87 @@ function qPopupView(){
     </div>
   </div>`;
 }
+// ---------- 오답노트 ----------
+function wrongCntOk(q, c){ let w = st(q.id).wrong; return !c || c === "all" || (c === "3" ? w >= 3 : w === +c); }
+// 오답 대상(졸업 여부·오답 횟수 필터 반영, 유형 필터는 pickerBase에서)
+function wrongBase(cntFilter){
+  let c = cntFilter === undefined ? S.wrongCnt : cntFilter;
+  return bank.filter(q => st(q.id).wrong > 0 && (S.showGraduated ? isGraduated(q.id) : !isGraduated(q.id)) && wrongCntOk(q, c));
+}
+function wrongSolveList(){
+  let base = pickerBase("wrong", S.wrongType);
+  if(S.wrongMode === "unit"){ let set = new Set(S.wrongSel.leaves); base = base.filter(q => set.has(leafKey(q.categoryPath))); }
+  else if(S.wrongMode === "exam"){ let set = new Set(S.wrongSel.exams); base = base.filter(q => q.meta && set.has(q.meta.examTag)); }
+  return base;
+}
+function setWrongCnt(c){ S.wrongCnt = S.wrongCnt === c ? "all" : c; S.wrongSel = newSel(); render(); }
+function setWrongMode(m){ S.wrongMode = m; S.wrongSel = newSel(); render(); }
+function startWrongQuiz(){
+  let list = wrongSolveList();
+  if(!list.length){ alert(S.wrongMode === "all" ? "풀 오답 문제가 없습니다." : (S.wrongMode === "unit" ? "단원을 선택하세요." : "회차를 선택하세요.")); return; }
+  let cntName = {"1":"1회 오답","2":"2회 오답","3":"3회 이상 오답"}[S.wrongCnt] || "오답";
+  let scope = S.wrongMode === "unit" ? (S.wrongSel.leaves.length <= 1 ? S.wrongSel.leaves.map(k=>k.split(" > ").slice(-1)[0]).join("") : `${S.wrongSel.leaves[0].split(" > ").slice(-1)[0]} 외 ${S.wrongSel.leaves.length-1}개`)
+    : S.wrongMode === "exam" ? `${S.wrongSel.exams.length}개 회차` : "전체";
+  startListQuiz(list, `${cntName} · ${scope}`, "wrongPage");
+}
 function wrongPage(){
   if(!SUBJ) return noSubjPage("오답노트", "wrongPage");
-  let all = bank.filter(q=>st(q.id).wrong>0 && (S.wrongType==='all' || q.type===S.wrongType));
-  let grads = all.filter(q=>isGraduated(q.id));
-  let active = all.filter(q=>!isGraduated(q.id));
-  let arr = (S.showGraduated ? grads : active).slice().sort((a,b)=>st(b.id).wrong - st(a.id).wrong);
+  if(!S.wrongSel) S.wrongSel = newSel();
+  let typed = wrongBase("all").filter(q => S.wrongType === "all" || q.type === S.wrongType);
+  let c1 = typed.filter(q => st(q.id).wrong === 1).length, c2 = typed.filter(q => st(q.id).wrong === 2).length, c3 = typed.filter(q => st(q.id).wrong >= 3).length;
   let n = gradThreshold();
+  let grads = bank.filter(q => st(q.id).wrong > 0 && isGraduated(q.id)).length;
+  let box = (k, label, v) => `<button class="wrongCnt ${S.wrongCnt===k?'on':''}" onclick="setWrongCnt('${k}')"><small>${label}</small><b>${v}</b></button>`;
+  let modes = [["all","전체 오답"],["unit","단원별"]].concat(hasExams() ? [["exam","회차별"]] : []);
+  let list = wrongSolveList();
   return topBar("오답노트")+`<section class="title" style="padding-bottom:0">${subjChips('wrongPage')}</section><section class="title"><h1>오답노트 · ${esc(subjName(SUBJ))}</h1>
-    <p>남은 오답 ${active.length}문제${n?` · 졸업 ${grads.length}문제 (연속 ${n}회 정답 시 졸업)`:' · 오답 졸업 사용 안 함'} · 문제를 누르면 정답·해설이 열립니다</p></section>
+    <p>${S.showGraduated?'졸업한 문제':'남은 오답'} ${typed.length}문제${n?` · 졸업 ${grads}문제 (연속 ${n}회 정답 시 졸업)`:''} · 횟수 칸을 누르면 그 횟수만 골라 풉니다</p></section>
   <section class="section">
     <div class="segmentedControl" style="margin:0 0 10px;${hasMcq()?'':'display:none'}">
-      ${[["all","전체"],["ox","OX"],["mcq","5지선다"]].map(([k,nm])=>`<button class="${S.wrongType===k?'active':''}" onclick="S.wrongType='${k}';render()">${nm}</button>`).join('')}
+      ${[["all","전체"],["ox","OX"],["mcq","5지선다"]].map(([k,nm])=>`<button class="${S.wrongType===k?'active':''}" onclick="S.wrongType='${k}';S.wrongSel=newSel();render()">${nm}</button>`).join('')}
     </div>
-    ${n ? `<button class="secondary full" style="margin:0 0 12px" onclick="S.showGraduated=!S.showGraduated;render()">${S.showGraduated?'남은 오답 보기':'졸업한 문제 보기'}</button>` : ''}
-  ${arr.length?arr.map(q=>{ let t=st(q.id); return `<div class="listItem clickable" onclick="openQPopup('${esc(q.id)}')">
+    <div class="wrongCnts">${box("1","1회 오답",c1)}${box("2","2회 오답",c2)}${box("3","3회 이상",c3)}</div>
+    ${n ? `<button class="secondary full" style="margin:0 0 12px" onclick="S.showGraduated=!S.showGraduated;S.wrongSel=newSel();render()">${S.showGraduated?'남은 오답 보기':'졸업한 문제 보기'}</button>` : ''}
+    <div class="segmentedControl" style="margin:4px 0 10px">
+      ${modes.map(([k,nm])=>`<button class="${S.wrongMode===k?'active':''}" onclick="setWrongMode('${k}')">${nm}</button>`).join('')}
+    </div>
+    ${S.wrongMode === "unit" ? renderUnitPicker("wrong", S.wrongType) : S.wrongMode === "exam" ? renderExamPicker("wrong", S.wrongType) : ''}
+    <button class="primary full" style="margin-top:12px" onclick="startWrongQuiz()" ${list.length?'':'disabled'}>오답 문제 풀기 (${list.length}문제)</button>
+    <button class="secondary full" style="margin-top:8px" onclick="go('wrongListPage')">오답 문제 보기 →</button>
+  </section>${bottom()}`;
+}
+function wrongListPage(){
+  if(!SUBJ) return noSubjPage("오답노트", "wrongPage");
+  let arr = wrongBase().filter(q => S.wrongType === "all" || q.type === S.wrongType);
+  let idx = bankIndex();
+  let sortK = S.wrongSort || "unit";
+  arr = arr.slice().sort(sortK === "cnt" ? ((a,b)=>(st(b.id).wrong - st(a.id).wrong) || (idx[a.id]-idx[b.id])) : ((a,b)=>idx[a.id]-idx[b.id]));
+  let cntChip = (k, label) => `<button class="${(S.wrongCnt||'all')===k?'active':''}" onclick="S.wrongCnt='${k}';render()">${label}</button>`;
+  let lastTop = null;
+  let items = arr.map(q => {
+    let t = st(q.id), path = (q.categoryPath||[]), top = path[0] || "기본단원";
+    let head = sortK === "unit" && top !== lastTop ? `<div class="wrongUnitHead">${esc(top)}</div>` : "";
+    lastTop = top;
+    return head + `<div class="listItem clickable" onclick="openQPopup('${esc(q.id)}')">
     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">
-      <span class="badge red">${q.type==='ox'?'OX':'5지선다'}</span>
+      <span class="badge red">오답 ${t.wrong}회</span>
+      ${hasMcq()?`<span class="badge gray">${q.type==='ox'?'OX':'5지선다'}</span>`:''}
       ${q.meta&&q.meta.exam?`<span class="badge gray">${esc(q.meta.exam)}</span>`:''}
       ${isGraduated(q.id)?`<span class="badge good">졸업</span>`:''}
       ${notes[q.id]?`<span class="badge blue">메모</span>`:''}
     </div>
+    <small style="color:#777">${esc(path.slice(1).join(" > ") || top)}</small>
     <p style="white-space:pre-wrap;margin:6px 0"><b>${esc(q.text.length>220?q.text.slice(0,220)+'…':q.text)}</b></p>
-    <small>오답 ${t.wrong}회 · 연속 정답 ${t.streak||0}회</small>
-  </div>`;}).join(''):`<div class="empty">${S.showGraduated?'졸업한 문제가 없습니다.':'오답이 없습니다.'}</div>`}
+    <small>풀이 ${t.attempts}회 · 오답 ${t.wrong}회 · 연속 정답 ${t.streak||0}회</small>
+  </div>`;}).join('');
+  return topBar("오답 문제 보기", "wrongPage")+`<section class="title"><h1>오답 문제 · ${esc(subjName(SUBJ))}</h1><p>${arr.length}문제 · 문제를 누르면 정답·해설이 열립니다</p></section>
+  <section class="section">
+    <div class="segmentedControl" style="margin:0 0 8px">
+      <button class="${sortK==='unit'?'active':''}" onclick="S.wrongSort='unit';render()">단원순</button>
+      <button class="${sortK==='cnt'?'active':''}" onclick="S.wrongSort='cnt';render()">오답 많은 순</button>
+    </div>
+    <div class="segmentedControl" style="margin:0 0 12px">${cntChip("all","전체")}${cntChip("1","1회")}${cntChip("2","2회")}${cntChip("3","3회 이상")}</div>
+    ${items || `<div class="empty">오답이 없습니다.</div>`}
   </section>${bottom()}${S.qPopup ? qPopupView() : ''}`;
 }
 
@@ -2389,7 +2464,7 @@ function topBar(t, b="home"){
 }
 function bottom(){
   let tabs = [["subjectPage","home","홈"],["testSetupPage","test","테스트"],["bankPage","bank","문제은행"],["wrongPage","wrong","오답"],["bookmarkPage","star","북마크"],["settingsPage","gear","설정"]];
-  return `<nav class="bottom">${tabs.map(([sc,ic,label])=>`<button class="${(S.screen===sc||(sc==='subjectPage'&&S.screen==='home'))?'on':''}" onclick="go('${sc}')" aria-label="${label}">${ICON[ic]}<small>${label}</small></button>`).join('')}</nav>`;
+  return `<nav class="bottom">${tabs.map(([sc,ic,label])=>`<button class="${(S.screen===sc||(sc==='subjectPage'&&S.screen==='home')||(sc==='wrongPage'&&S.screen==='wrongListPage'))?'on':''}" onclick="go('${sc}')" aria-label="${label}">${ICON[ic]}<small>${label}</small></button>`).join('')}</nav>`;
 }
 
 // ===== v6: 관리자 모드 · 풀이 설정 한 줄 =====
@@ -2510,7 +2585,7 @@ async function chooseSubject(key, target){
   try { localStorage.setItem("bsj_subj", key); } catch(e){}
   loaded = false; loadError = false; bank = []; allBank = []; stats = {};
   appInfo = {title: subjName(key), exams: [], categoryOrder: []};
-  S.sel = newSel(); S.testSel = newSel(); S.search = ""; S.bankLimit = 100;
+  S.sel = newSel(); S.testSel = newSel(); S.wrongSel = newSel(); S.wrongMode = "all"; S.wrongCnt = "all"; S.search = ""; S.bankLimit = 100;
   S.bankF = {src:"", p1:"", p2:"", only:"", sort:"toc"}; S.bankType = "all";
   S.homeType = "ox"; S.homeMode = key === "sangbeop2026" ? "exam" : "unit";
   S.setupType = "ox"; S.testType = "ox"; S.testScope = "all"; S.openUnits = {};
@@ -2701,9 +2776,9 @@ function adminPage(){
   ${S.qPopup ? qPopupView() : ''}`;
 }
 function render(){
-  if(!SUBJ && !["subjectPage","settingsPage","adminPage","bankPage","testSetupPage","wrongPage","bookmarkPage"].includes(S.screen)) S.screen = "subjectPage";
+  if(!SUBJ && !["subjectPage","settingsPage","adminPage","bankPage","testSetupPage","wrongPage","wrongListPage","bookmarkPage"].includes(S.screen)) S.screen = "subjectPage";
   if(S.screen === "bankPage" && !bankAllOn){ applyBankAll(); loadAllSubjects(); }
-  let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
+  let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,wrongListPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
   document.getElementById("app").innerHTML='<div class="app">'+fn()+'</div>';
 }
 function clearLogin(){
