@@ -320,8 +320,16 @@ app.put('/api/question/:id', requireAuth, wrap(async (req, res) => {
   const answer = x.answer !== undefined ? String(x.answer) : row.answer;
   const explanation = x.explanation !== undefined ? String(x.explanation) : row.explanation;
   const choices = Array.isArray(x.choices) ? JSON.stringify(x.choices) : row.choices;
-  const u = await q(`UPDATE questions SET text = $1, answer = $2, explanation = $3, choices = $4, updated_by = $5, updated_at = $6 WHERE id = $7 RETURNING *`,
-    [text, answer, explanation, choices, req.user, now, id]);
+  let meta = {};
+  if (row.meta) { try { meta = JSON.parse(row.meta) || {}; } catch (e) {} }
+  if (x.brief !== undefined) {
+    const br = String(x.brief).trim();
+    if (br) meta.brief = br; else delete meta.brief;
+    delete meta.aiBrief; delete meta.review;
+    meta.briefEdited = true;
+  }
+  const u = await q(`UPDATE questions SET text = $1, answer = $2, explanation = $3, choices = $4, updated_by = $5, updated_at = $6, meta = $7 WHERE id = $8 RETURNING *`,
+    [text, answer, explanation, choices, req.user, now, JSON.stringify(meta), id]);
   res.json({ success: true, question: rowToQuestion(u.rows[0]) });
 }));
 

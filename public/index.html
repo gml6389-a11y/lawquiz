@@ -915,7 +915,7 @@ function openEdit(id){
   let q=bank.find(x=>x.id===id) || (S.queue||[]).find(x=>x.id===id);
   if(!q) return;
   S.editingId=id;
-  S.editDraft={ ...q, choices:[...(q.choices||[])] };
+  S.editDraft={ ...q, choices:[...(q.choices||[])], brief: String((q.meta&&q.meta.brief)||""), _brief0: String((q.meta&&q.meta.brief)||"") };
   render();
 }
 function closeEdit(){ S.editingId=null; S.editDraft=null; render(); }
@@ -931,6 +931,7 @@ async function saveEdit(){
         text: d.text.trim(),
         answer: String(d.answer||"").trim(),
         explanation: d.explanation || "",
+        ...(d.brief !== d._brief0 ? { brief: d.brief } : {}),
         choices: d.type === 'ox' ? [] : d.choices.map(c=>String(c).trim()).filter(Boolean)
       })
     });
@@ -966,7 +967,11 @@ function editForm(){
         ${d.choices.map((c,i)=>`<input style="margin-bottom:6px" value="${esc(c)}" oninput="updateEditChoice(${i},this.value)" placeholder="선지 ${i+1}">`).join('')}
       ` : ''}
       <label>정답${d.type==='ox'?' (O 또는 X)':' (복수 정답: 1, 3)'}</label><input value="${esc(d.answer)}" oninput="updateEditField('answer',this.value)">
-      <label>해설</label><textarea rows="4" oninput="updateEditField('explanation',this.value)">${esc(d.explanation)}</textarea>
+      <label>요약 해설 <small class="meta">(화면에 먼저 보이는 해설 · <b>틀린 표현 → 맞는 표현</b> 처럼 줄에 " → "를 넣으면 앞부분은 취소선, 뒷부분은 고친 표현으로 표시)</small></label>
+      <textarea rows="5" oninput="updateEditField('brief',this.value);let p=document.getElementById('briefPrev');if(p)p.innerHTML=briefHtml(this.value)">${esc(d.brief||"")}</textarea>
+      <div class="meta" style="margin:2px 0 4px">미리보기</div>
+      <div class="briefBox" id="briefPrev">${briefHtml(d.brief||"")}</div>
+      <label>원문 해설</label><textarea rows="4" oninput="updateEditField('explanation',this.value)">${esc(d.explanation)}</textarea>
     </div>
     <div class="row" style="margin-top:10px">
       <button class="primary" onclick="saveEdit()">저장</button>
@@ -2505,7 +2510,7 @@ function explainBlock(q){
 }
 function explainBlockInner(q){
   let raw = q.explanation && q.explanation.trim() ? q.explanation : "";
-  let brief = q.meta && q.meta.brief && !q.updatedBy ? String(q.meta.brief).trim() : "";
+  let brief = q.meta && q.meta.brief ? String(q.meta.brief).trim() : "";
   if(brief){
     let open = !!S.explainOpen[q.id];
     let tag = q.meta.aiBrief ? `<div class="aiTag">AI 작성 해설${q.meta.review ? ' · <b>검토 필요</b>' : ''} — 원 해설이 없어 Claude가 작성했습니다</div>` : (q.meta.explSrc ? `<div class="srcTag">원문 해설: ${esc(q.meta.explSrc)}</div>` : '');
