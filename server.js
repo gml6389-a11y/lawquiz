@@ -141,6 +141,23 @@ async function seedAll() {
   await migrateLinkedStats();
   try { await importUserRecords('data/import/lkh_merge.json', 'import_lkh_v1'); } catch (e) { console.error('학습기록 가져오기 실패:', e.message); }
   try { await wipeSubjectRecords('이광희', 'civil', 'wipe_civil_lkh_v1'); } catch (e) { console.error('기록 삭제 실패:', e.message); }
+  try { await moveDay('이광희', '2026-12-07', '2026-12-06', 'move_day_lkh_1207'); } catch (e) { console.error('날짜 이동 실패:', e.message); }
+}
+// 1회용: 학습일 기준 변경(새벽 3시) 전에 다음 날로 잡힌 기록을 전날로 옮김. 실제 그날(새벽 3시 이후)이 되면 실행하지 않음
+async function moveDay(u, from, to, flag) {
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  if (kstDay() >= from) { console.log('날짜 이동 건너뜀: 이미 ' + from + ' 학습일'); return; }
+  await q(`INSERT INTO user_daily (username, day, attempts, correct)
+    SELECT username, $3, attempts, correct FROM user_daily WHERE username = $1 AND day = $2
+    ON CONFLICT (username, day) DO UPDATE SET attempts = user_daily.attempts + EXCLUDED.attempts, correct = user_daily.correct + EXCLUDED.correct`, [u, from, to]);
+  await q(`DELETE FROM user_daily WHERE username = $1 AND day = $2`, [u, from]);
+  await q(`INSERT INTO user_daily_subj (username, day, subj, attempts, correct)
+    SELECT username, $3, subj, attempts, correct FROM user_daily_subj WHERE username = $1 AND day = $2
+    ON CONFLICT (username, day, subj) DO UPDATE SET attempts = user_daily_subj.attempts + EXCLUDED.attempts, correct = user_daily_subj.correct + EXCLUDED.correct`, [u, from, to]);
+  await q(`DELETE FROM user_daily_subj WHERE username = $1 AND day = $2`, [u, from]);
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`${u} 학습기록 ${from} → ${to} 이동 완료`);
 }
 // 1회용: 특정 계정의 한 과목 풀이기록·북마크·과목별 일일집계 삭제(문제 파일 교체로 섞인 기록 정리)
 async function wipeSubjectRecords(u, subj, flag) {
