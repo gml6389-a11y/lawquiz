@@ -281,6 +281,7 @@ details{border-color:var(--line)}
 @media (hover:hover) and (pointer:fine){ .kbdHint{display:inline-block} .oxBtn{position:relative} .oxBtn .kbdHint{position:absolute;right:10px;bottom:8px} }
 .allEmph{text-decoration-thickness:2px;text-underline-offset:3px;color:#c0392b}
 .amendBox{font-size:13.5px;line-height:1.6;background:#eef4ff;border:1px solid #c9dafc;color:#1d3d7a;border-radius:10px;padding:7px 10px;margin:4px 0 6px}.amendBox b{margin-right:4px}
+.starBtn{border:0;background:none;font-size:30px;line-height:1;min-width:44px;min-height:44px;padding:4px 6px;margin-left:2px;color:#9aa3b2;cursor:pointer;border-radius:10px;vertical-align:middle}.starBtn.on{color:#f5b301}.starBtn:active{background:#f1f3f6}
 .revCard{border:1px solid var(--line);border-left:5px solid #ccc;border-radius:12px;padding:12px;margin-bottom:10px;background:#fff}
 .revCard.ok{border-left-color:#2e8b57;background:#F6FBF8}.revCard.ng{border-left-color:#c0392b;background:#FDF7F6}
 .revHead{cursor:pointer}.revMark{font-weight:800;font-size:13px}.revCard.ok .revMark{color:#2e8b57}.revCard.ng .revMark{color:#c0392b}
@@ -1228,7 +1229,7 @@ function quizPage(){
       <span class="meta"><b>${S.qi+1}</b> / ${S.queue.length} 문제 · 누적정답률 ${t.attempts?Math.round(t.correct/t.attempts*100):0}% (${t.attempts}회)</span>
       <span>
         ${currentUser ? `<button class="badge btn" onclick="openEdit('${esc(q.id)}')">수정</button>` : ''}
-        <button class="back" onclick="toggleBook('${esc(q.id)}')" title="북마크">${bookmarks.includes(q.id)?"★":"☆"}</button>
+        <button class="starBtn ${bookmarks.includes(q.id)?'on':''}" onclick="toggleBook('${esc(q.id)}')" title="북마크" aria-label="북마크">${bookmarks.includes(q.id)?"★":"☆"}</button>
       </span>
     </div>
 
