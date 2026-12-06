@@ -281,6 +281,13 @@ details{border-color:var(--line)}
 @media (hover:hover) and (pointer:fine){ .kbdHint{display:inline-block} .oxBtn{position:relative} .oxBtn .kbdHint{position:absolute;right:10px;bottom:8px} }
 .allEmph{text-decoration-thickness:2px;text-underline-offset:3px;color:#c0392b}
 .amendBox{font-size:13.5px;line-height:1.6;background:#eef4ff;border:1px solid #c9dafc;color:#1d3d7a;border-radius:10px;padding:7px 10px;margin:4px 0 6px}.amendBox b{margin-right:4px}
+.revCard{border:1px solid var(--line);border-left:5px solid #ccc;border-radius:12px;padding:12px;margin-bottom:10px;background:#fff}
+.revCard.ok{border-left-color:#2e8b57;background:#F6FBF8}.revCard.ng{border-left-color:#c0392b;background:#FDF7F6}
+.revHead{cursor:pointer}.revMark{font-weight:800;font-size:13px}.revCard.ok .revMark{color:#2e8b57}.revCard.ng .revMark{color:#c0392b}
+.revQ{white-space:pre-wrap;font-size:14px;line-height:1.55}
+.revAns{margin-top:8px;font-size:13px;color:#555;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.revMine{color:#c0392b}.revAns .dot{width:3px;height:3px;border-radius:50%;background:#bbb;display:inline-block}
+.revBody{margin-top:10px;border-top:1px dashed #ddd;padding-top:10px}
+.revChoices{margin:0 0 10px;padding-left:20px;font-size:13px;line-height:1.5}.revChoices li{margin:3px 0}.revChoices li.ans{color:#1f7a4a}.revChoices li.me{color:#c0392b;text-decoration:line-through}
 .srcTag{display:inline-block;font-size:12px;color:#1f5f3f;background:#e9f7ef;border:1px solid #b7e1c7;border-radius:8px;padding:3px 8px;margin:4px 0 2px}
 .artBox{margin:8px 0 2px;border:1px solid #d9dfeb;border-radius:10px;background:#f7f9fc;padding:6px 10px;font-size:13px}
 .artBox summary{cursor:pointer;font-weight:600;color:#3a4a6b}
@@ -1115,6 +1122,7 @@ function startListQuiz(list, label, back){
   S.queue = list; S.qi = 0; S.selected = []; S.submitted = false; S.retryPrompt = false; S.retrying = false;
   S.quizLabel = label; S.quizBack = back || "home";
   S.setupTimerEnabled = false;
+  S.returnQuiz = null; beginSet(list, false);
   S.screen = "quizPage";
   render();
 }
@@ -1286,7 +1294,7 @@ function returnToMcq(){
   S.queue = r.queue; S.quizLabel = r.label; S.quizBack = r.back; S.setupTimerEnabled = r.timer;
   S.qi = r.qi; S.selected = []; S.submitted = false; S.retryPrompt = false; S.retrying = false;
   if(S.qi < S.queue.length - 1){ S.qi++; render(); startTimerIfNeeded(); }
-  else { alert("설정한 문제 세트를 모두 완수했습니다!"); go(S.quizBack === "setupPage" ? "home" : (S.quizBack || "home")); }
+  else { finishSet(); }
 }
 
 function passQ(){
@@ -1299,8 +1307,7 @@ function passQ(){
   }else if(S.returnQuiz){
     returnToMcq();
   }else{
-    alert("세트 내 문제를 모두 확인했습니다. 패스한 문제는 미풀이 상태로 보존됩니다.");
-    go("home");
+    finishSet();
   }
 }
 
@@ -1677,7 +1684,8 @@ async function submitQ(isTimeout = false){
   let q=S.queue[S.qi];
   let c = isTimeout ? false : isCorrectQ(q, S.selected);
   bumpLocalStats(q, c);
-  if(!S.returnQuiz && S.quizBack === "setupPage" && S.setupOrder !== "random"){
+  if(!S.returnQuiz && S.setLog && !S.setLog[q.id]) S.setLog[q.id] = {ans:[...(S.selected||[])], c, timeout:!!isTimeout};
+  if(!S.returnQuiz && !S.setRetry && S.quizBack === "setupPage" && S.setupOrder !== "random"){
     settings.lastId[scopeKey()] = q.id;   // 이어 풀기 위치(순서대로 풀 때만 기록)
   }
   if(currentUser){
@@ -1696,8 +1704,7 @@ function nextQ(){
   }else if(S.returnQuiz){
     returnToMcq();
   }else{
-    alert("설정한 문제 세트를 모두 완수했습니다!");
-    go(S.quizBack && S.quizBack !== "setupPage" ? S.quizBack : "setupPage");
+    finishSet();
   }
 }
 
@@ -2115,6 +2122,7 @@ function startCustomQuiz(){
   S.group="민사법"; S.subject="상법";
   S.queue=queue; S.qi=0; S.selected=[]; S.submitted=false; S.retryPrompt=false; S.retrying=false;
   S.quizLabel = scopeLabel(); S.quizBack = "setupPage"; S.returnQuiz = null;
+  beginSet(queue, false); saveSetupPrefs();
   S.screen="quizPage";
   render();
   startTimerIfNeeded();
@@ -2266,6 +2274,13 @@ function openSetup(){
   S.setupOrder = "sequential";
   S.setupTimerEnabled = false;
   S.setupTimerSeconds = 30;
+  let pf = getSetupPrefs();     // 직전 풀이 설정 자동 적용
+  if(pf){
+    if(pf.learnMode) S.learnMode = pf.learnMode;
+    if("count" in pf) S.setupCount = pf.count;
+    S.setupTimerEnabled = !!pf.timerEnabled;
+    if(pf.timerSeconds) S.setupTimerSeconds = pf.timerSeconds;
+  }
   S.screen = "setupPage";
   render();
   window.scrollTo && window.scrollTo(0,0);
@@ -2438,7 +2453,7 @@ function adminPage(){
   ${S.qPopup ? qPopupView() : ''}`;
 }
 function render(){
-  let fn={home,bankPage,importPage,quizPage,wrongPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
+  let fn={setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
   document.getElementById("app").innerHTML='<div class="app">'+fn()+'</div>';
 }
 function clearLogin(){
@@ -2524,6 +2539,108 @@ function explainBlockInner(q){
   let open = !!S.explainOpen[q.id];
   return `<p class="${open?'':'clamp5'}">${explainHtml(q)}</p>
     <button class="foldBtn" onclick="S.explainOpen['${esc(q.id)}']=!S.explainOpen['${esc(q.id)}'];render()">${open?'해설 접기 ▲':'해설 펼치기 ▼'}</button>`;
+}
+
+
+// ===== 세트 결과 · 다시 풀기 · 문제 다시 보기 =====
+function getSetupPrefs(){
+  if(settings.setupPrefs) return settings.setupPrefs;
+  try { let v = localStorage.getItem("sbj_setupPrefs"); return v ? JSON.parse(v) : null; } catch(e){ return null; }
+}
+function saveSetupPrefs(){
+  let pf = {learnMode:S.learnMode, count:S.setupCount, timerEnabled:!!S.setupTimerEnabled, timerSeconds:S.setupTimerSeconds};
+  settings.setupPrefs = pf;
+  try { localStorage.setItem("sbj_setupPrefs", JSON.stringify(pf)); } catch(e){}
+  saveSettings();
+}
+function beginSet(queue, retry){
+  S.setQueue = queue.slice(); S.setLog = {}; S.setRetry = !!retry;
+  S.setTimer = !!S.setupTimerEnabled;
+  if(!retry){ S.setBaseLabel = S.quizLabel; S.setBack = S.quizBack; }
+  S.revOpen = {}; S.revWrongOnly = false;
+}
+function finishSet(){
+  stopTimer();
+  S.screen = "setResultPage";
+  render();
+  window.scrollTo && window.scrollTo(0,0);
+}
+function setStats(){
+  let qs = (S.setQueue||[]), log = S.setLog||{};
+  let done = qs.filter(q => log[q.id]);
+  let right = done.filter(q => log[q.id].c);
+  return {total: qs.length, done: done.length, right: right.length, wrong: done.length - right.length,
+          pass: qs.length - done.length, pct: done.length ? Math.round(right.length/done.length*100) : 0};
+}
+function setWrongList(){ let log = S.setLog||{}; return (S.setQueue||[]).filter(q => log[q.id] && !log[q.id].c); }
+function restartSet(wrongOnly){
+  let list = wrongOnly ? setWrongList() : (S.setQueue||[]).slice();
+  if(!list.length){ alert(wrongOnly ? "틀린 문제가 없습니다." : "풀 문제가 없습니다."); return; }
+  stopTimer();
+  S.queue = list; S.qi = 0; S.selected = []; S.submitted = false; S.retryPrompt = false; S.retrying = false;
+  S.returnQuiz = null; S.setupTimerEnabled = !!S.setTimer;
+  S.quizBack = S.setBack || "home";
+  S.quizLabel = (S.setBaseLabel || "상법") + (wrongOnly ? " · 오답 다시" : " · 다시 풀기");
+  beginSet(list, true);
+  S.screen = "quizPage";
+  render();
+  startTimerIfNeeded();
+}
+function setExit(){ go(S.setBack && S.setBack !== "setupPage" ? S.setBack : "setupPage"); }
+function setResultPage(){
+  if(!S.setQueue) return home();
+  let r = setStats();
+  let col = r.pct >= 80 ? "#1f7a4a" : r.pct >= 60 ? "#b7791f" : "#c0392b";
+  return topBar("세트 결과", S.setBack && S.setBack !== "setupPage" ? S.setBack : "setupPage") + `
+  <section class="section">
+    <div class="card" style="text-align:center;padding:24px 16px">
+      <div class="meta">${esc(S.quizLabel||"")}</div>
+      <div style="font-size:44px;font-weight:800;color:${col};margin:10px 0 4px">${r.pct}%</div>
+      <div style="font-size:16px"><b>${r.done}문제 중 ${r.right}개 정답</b></div>
+      <div class="meta" style="margin-top:6px">정답 ${r.right} · 오답 ${r.wrong}${r.pass?` · 건너뜀 ${r.pass}`:''} (세트 ${r.total}문제)</div>
+    </div>
+    <div style="display:grid;gap:8px;margin-top:14px">
+      <button class="primary full" onclick="restartSet(false)">↺ 처음부터 다시 풀기</button>
+      <button class="secondary full" onclick="restartSet(true)" ${r.wrong?'':'disabled'}>✗ 오답만 다시 풀기 (${r.wrong})</button>
+      <button class="secondary full" onclick="S.screen='setReviewPage';render();window.scrollTo&&window.scrollTo(0,0)" ${r.done?'':'disabled'}>☰ 문제 다시 보기</button>
+      <button class="secondary full" onclick="setExit()">나가기</button>
+    </div>
+  </section>`;
+}
+function revToggle(id){ S.revOpen[id] = !S.revOpen[id]; render(); }
+function setReviewPage(){
+  if(!S.setQueue) return home();
+  let log = S.setLog||{}, r = setStats();
+  let items = S.setQueue.map((q,i)=>({q,i,l:log[q.id]})).filter(x => x.l && (!S.revWrongOnly || !x.l.c));
+  return topBar("문제 다시 보기", "setResultPage") + `
+  <section class="section">
+    <div class="segmentedControl" style="margin-bottom:12px">
+      <button class="${!S.revWrongOnly?'active':''}" onclick="S.revWrongOnly=false;render()">전체 (${r.done})</button>
+      <button class="${S.revWrongOnly?'active':''}" onclick="S.revWrongOnly=true;render()">틀린 문제만 (${r.wrong})</button>
+    </div>
+    ${items.length ? items.map(({q,i,l}) => {
+      let open = !!S.revOpen[q.id];
+      let mine = l.ans && l.ans.length ? l.ans.join(', ') : (l.timeout ? '시간초과' : '(선택 없음)');
+      return `<div class="revCard ${l.c?'ok':'ng'}">
+        <div class="revHead" onclick="revToggle('${esc(q.id)}')">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <span><span class="revMark">${l.c?'○ 정답':'✗ 오답'}</span> <span class="meta">${i+1}번 · ${q.type==='ox'?'OX':'5지선다'}</span></span>
+            <span class="meta">${open?'접기 ▲':'펼치기 ▼'}</span>
+          </div>
+          <div class="revQ">${qTextHtml(q)}</div>
+          <div class="revAns">정답 <b>${esc(ansLabel(q))}</b> <span class="dot"></span> 내 답 <b class="${l.c?'':'revMine'}">${esc(mine)}</b></div>
+        </div>
+        ${open ? `<div class="revBody">
+          ${q.type!=='ox' && q.choices && q.choices.length ? `<ol class="revChoices">${q.choices.map((c,k)=>{
+              let n=String(k+1), ok=parseAnswerTokens(q.answer).includes(n), me=(l.ans||[]).includes(n);
+              return `<li class="${ok?'ans':''} ${me&&!ok?'me':''}">${esc(c)}${ok?' <b>(정답)</b>':''}${me?' <small>← 내 선택</small>':''}</li>`; }).join('')}</ol>` : ''}
+          <div class="explain"><b>해설</b>${explainBlock(q)}${srcLine(q)}</div>
+          <div class="note"><b>내 메모</b><input value="${esc(notes[q.id] || "")}" placeholder="메모를 입력하세요" onchange="setNote('${esc(q.id)}',this.value)"></div>
+        </div>` : ''}
+      </div>`;
+    }).join('') : `<div class="meta" style="text-align:center;padding:24px">표시할 문제가 없습니다.</div>`}
+    <button class="secondary full" style="margin-top:8px" onclick="go('setResultPage')">결과로 돌아가기</button>
+  </section>`;
 }
 
 // 1. 화면 즉시 렌더링
