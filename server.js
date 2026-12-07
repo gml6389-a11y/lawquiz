@@ -132,6 +132,7 @@ async function upsertQuestions(rows) {
       return '(' + r.map((_, k) => `$${j * QCOLS.length + k + 1}`).join(',') + ')';
     });
     await q(`INSERT INTO questions (${QCOLS.join(',')}) VALUES ${values.join(',')} ${UPSERT_TAIL}`, params);
+    invalidateBank();
   }
 }
 
@@ -353,21 +354,40 @@ function rowToQuestion(r) {
 }
 
 // 1. 공용 문제 + (로그인 시) 본인 학습 데이터 로드
+// 과목별 문제·문항 수 메모리 캐시(문제가 바뀌면 비움) — 과목 진입 시 DB 전체 조회를 피함
+let bankCache = {}, countsCache = null, bankVer = Date.now().toString(36);
+function invalidateBank() { bankCache = {}; countsCache = null; bankVer = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+async function getCounts() {
+  if (countsCache) return countsCache;
+  const cr = await q(`SELECT app, COUNT(*)::int AS n FROM questions WHERE COALESCE(meta, '') NOT LIKE '%"hidden":true%' AND COALESCE(meta, '') NOT LIKE '%"dupOf"%' GROUP BY app`);
+  const counts = {}; cr.rows.forEach(r => { counts[r.app || 'sangbeop2026'] = r.n; });
+  return (countsCache = counts);
+}
+async function getBank(subj) {
+  if (bankCache[subj]) return bankCache[subj];
+  const ver = bankVer;
+  const qr = await q(`SELECT * FROM questions WHERE app = $1 ORDER BY (CASE WHEN number ~ '^[0-9]+$' THEN number::bigint ELSE 0 END) ASC, id ASC`, [subj]);
+  const rows = qr.rows.map(rowToQuestion);
+  if (ver === bankVer) bankCache[subj] = rows;
+  return rows;
+}
+
 app.get('/api/bootstrap', optionalAuth, wrap(async (req, res) => {
   const username = req.user;
   const subj = SUBJ_KEYS.has(String(req.query.subj || '')) ? String(req.query.subj) : null;
-  const cr = await q(`SELECT app, COUNT(*)::int AS n FROM questions WHERE COALESCE(meta, '') NOT LIKE '%"hidden":true%' AND COALESCE(meta, '') NOT LIKE '%"dupOf"%' GROUP BY app`);
-  const counts = {}; cr.rows.forEach(r => { counts[r.app || 'sangbeop2026'] = r.n; });
+  const counts = await getCounts();
   const subjects = SUBJECTS.map(x => ({ ...x, count: counts[x.key] || 0 }));
-  let bank = [];
+  let bank = [], bankSame = false;
+  const ver = bankVer;
   if (subj) {
-    const qr = await q(`SELECT * FROM questions WHERE app = $1 ORDER BY (CASE WHEN number ~ '^[0-9]+$' THEN number::bigint ELSE 0 END) ASC, id ASC`, [subj]);
-    bank = qr.rows.map(rowToQuestion);
+    // 브라우저가 같은 판의 문제를 이미 갖고 있으면 문제는 다시 보내지 않음
+    if (req.query.have && req.query.have === subj + ':' + ver) bankSame = true;
+    else bank = await getBank(subj);
   }
   const appInfo = subj ? (appInfos[subj] || { key: subj, title: subj, exams: [], categoryOrder: [] }) : { title: '변시짱' };
   const emptySettings = { lastSubject: null, lastIndex: {}, lastId: {} };
   if (!username) {
-    return sendJson(req, res, { app: appInfo, subj, subjects, bank, user: null, stats: {}, bookmarks: [], finalChecks: [], notes: {}, settings: emptySettings });
+    return sendJson(req, res, { app: appInfo, subj, subjects, bank, bankSame, bankVer: subj ? subj + ':' + ver : null, user: null, stats: {}, bookmarks: [], finalChecks: [], notes: {}, settings: emptySettings });
   }
   const [sr, br, setr, fr] = await Promise.all([
     subj ? q(`SELECT s.* FROM user_stats s JOIN questions qq ON qq.id = s.question_id WHERE s.username = $1 AND qq.app = $2`, [username, subj])
@@ -384,7 +404,7 @@ app.get('/api/bootstrap', optionalAuth, wrap(async (req, res) => {
   const bookmarks = br.rows.map(b => b.question_id);
   let settings = emptySettings;
   if (setr.rows[0] && setr.rows[0].settings_json) { try { settings = JSON.parse(setr.rows[0].settings_json); } catch (e) {} }
-  sendJson(req, res, { app: appInfo, subj, subjects, bank, user: username, isAdmin: username === ADMIN_NAME, stats, bookmarks, finalChecks: fr.rows.map(x => x.question_id), notes, settings });
+  sendJson(req, res, { app: appInfo, subj, subjects, bank, bankSame, bankVer: subj ? subj + ':' + ver : null, user: username, isAdmin: username === ADMIN_NAME, stats, bookmarks, finalChecks: fr.rows.map(x => x.question_id), notes, settings });
 }));
 
 // 2-1. 계정 생성 (이미 있는 아이디면 거절, 생성 기록 저장)
@@ -468,6 +488,7 @@ app.put('/api/question/:id', requireAuth, wrap(async (req, res) => {
     if (x.hidden) { meta.hidden = true; meta.userHidden = true; }
     else { delete meta.hidden; delete meta.userHidden; }
   }
+  invalidateBank();
   const u = await q(`UPDATE questions SET text = $1, answer = $2, explanation = $3, choices = $4, updated_by = $5, updated_at = $6, meta = $7 WHERE id = $8 RETURNING *`,
     [text, answer, explanation, choices, req.user, now, JSON.stringify(meta), id]);
   res.json({ success: true, question: rowToQuestion(u.rows[0]) });
@@ -477,6 +498,7 @@ app.put('/api/question/:id', requireAuth, wrap(async (req, res) => {
 app.delete('/api/question/:id', requireAuth, wrap(async (req, res) => {
   const { id } = req.params;
   await q(`DELETE FROM questions WHERE id = $1`, [id]);
+  invalidateBank();
   await q(`DELETE FROM user_stats WHERE question_id = $1`, [id]);
   await q(`DELETE FROM user_bookmarks WHERE question_id = $1`, [id]);
   await q(`DELETE FROM user_finalcheck WHERE question_id = $1`, [id]);

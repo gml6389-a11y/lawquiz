@@ -1206,7 +1206,7 @@ function saveSettings(){
 }
 async function loadDaily(){
   if(!currentUser){ daily = []; return; }
-  try { const d = await api('/api/daily'); daily = d.days || []; todayBySubj = d.todayBySubj || []; } catch(e){ console.warn(e); }
+  try { const d = await api('/api/daily'); daily = d.days || []; todayBySubj = d.todayBySubj || []; render(); } catch(e){ console.warn(e); }
 }
 function todayStat(){
   let d = daily.find(r => r.day === kstToday()) || {attempts:0, correct:0};
@@ -2785,14 +2785,20 @@ function subjectPage(){
   </section>`).join('')}
   ${bottom()}`;
 }
+// 이번 접속에서 받은 과목 문제(같은 판이면 서버가 다시 보내지 않음)
+const bankMem = {};
 async function fetchBootstrap(){
   try {
     const want = SUBJ;
-    const data = await api('/api/bootstrap' + (want ? '?subj=' + encodeURIComponent(want) : ''));
+    const mem = want && bankMem[want];
+    if(currentUser) loadDaily();   // 오늘의 학습은 따로 받아 옴(과목 문제와 동시에)
+    const data = await api('/api/bootstrap' + (want ? '?subj=' + encodeURIComponent(want) + (mem ? '&have=' + encodeURIComponent(mem.ver) : '') : ''));
     if (want !== SUBJ) return;   // 불러오는 사이 다른 과목을 고른 경우
     if (Array.isArray(data.subjects)) subjectsList = data.subjects;
     if (data.app) appInfo = data.app;
-    allBank = Array.isArray(data.bank) ? data.bank.filter(isOwnQ).map(prepQ) : [];
+    let raw = data.bankSame && mem ? mem.bank : (Array.isArray(data.bank) ? data.bank : []);
+    if(want && data.bankVer && !data.bankSame) bankMem[want] = {ver: data.bankVer, bank: raw};
+    allBank = raw.filter(isOwnQ).map(prepQ);
     bank = allBank.filter(x => !(x.meta && (x.meta.hidden || x.meta.dupOf)));
     stats = data.stats || {};
     bookmarks = data.bookmarks || [];
@@ -2810,7 +2816,6 @@ async function fetchBootstrap(){
     settings.lastIndex = settings.lastIndex || {}; settings.lastId = settings.lastId || {};
     subjectsLoaded = true;
     loaded = !!SUBJ;
-    if(currentUser) await loadDaily();
   } catch(e) {
     console.warn("서버 연결 대기 또는 로컬 오프라인 모드:", e);
     loadError = true;
