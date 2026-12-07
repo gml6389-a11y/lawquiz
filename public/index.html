@@ -212,6 +212,19 @@ body{background:var(--paper);color:var(--ink);font-family:"Pretendard Variable",
 .answer:hover:not(:disabled){border-color:#C9CFD8}
 .answer.sel{border:1.5px solid var(--navy);background:var(--tint)}
 .answers.oxRow{gap:10px}
+.choiceRow{display:flex;gap:6px;align-items:stretch}.choiceRow>.answer{flex:1;min-width:0}
+.strikeBtn{flex:none;width:46px;border:1px solid var(--line);border-radius:12px;background:#fff;color:#8a919c;font-size:12px;font-weight:700;padding:0;cursor:pointer}
+.strikeBtn.on{background:#fdecec;border-color:#e9a3a3;color:#c0392b}
+.answer.struck{opacity:.42;position:relative;overflow:hidden}
+.answer.struck::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(135deg,transparent 0 10px,rgba(214,48,49,.55) 10px 12px)}
+.answer.struck span{text-decoration:line-through;text-decoration-color:#d63031}
+.elimBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 10px;padding:9px 10px;border:1px dashed var(--line);border-radius:12px;font-size:13px;color:#5b6472}
+.elimBar .ejg{display:inline-flex;align-items:center;gap:3px}
+.elimBar .ejl{font-weight:800;color:#222;margin-right:2px}
+.elimBar .ej{border:1px solid var(--line);background:#fff;border-radius:8px;min-width:30px;height:30px;font-size:14px;font-weight:700;cursor:pointer;padding:0 6px}
+.elimBar .ej.onO{background:#e7f3ec;border-color:#2e7d4f;color:#1f6b3f}
+.elimBar .ej.onX{background:#fdecec;border-color:#d63031;color:#c0392b}
+.elimBar .ejr{margin-left:auto;border:0;background:none;color:#8a919c;font-size:12px;text-decoration:underline;cursor:pointer}
 .oxBtn{display:flex;align-items:center;justify-content:center;padding:22px 10px;color:var(--ink)}
 .oxBtn svg{width:40px;height:40px}
 .oxBtn.sel{color:var(--navy)}
@@ -1372,6 +1385,7 @@ function quizPage(){
 
     ${!isBinary?`<div class="meta" style="margin-bottom:8px;color:#245c35">${isMultiAns ? "정답을 모두 골라야 정답 처리됩니다." : "복수 정답 문제인 경우 선지를 여러 개 선택할 수 있습니다."}</div>`:""}
 
+    ${elimBarHtml(q, S.submitted)}
     <div class="answers ${q.type==="ox"?"oxRow":""}">
       ${q.type==="ox"
         ?["O","X"].map(a=>{
@@ -1381,12 +1395,12 @@ function quizPage(){
         :q.choices.map((c,i)=>{
           let numStr = String(i+1);
           let isSel = Array.isArray(S.selected) && S.selected.includes(numStr);
-          return `<button class="answer ${isSel?"sel":""}" onclick="choose('${numStr}')" ${S.submitted?"disabled":""}>
+          return `<div class="choiceRow"><button class="answer ${isSel?"sel":""} ${isStruck(q,i)?"struck":""}" onclick="choose('${numStr}')" ${S.submitted?"disabled":""}>
             <div style="display:flex;align-items:flex-start;gap:10px">
               <span class="badge ${isSel?'blue':'gray'}" style="margin-top:2px;font-size:11px;min-width:26px;text-align:center">${isSel?'✓ '+numStr:numStr}</span>
               <span style="flex:1">${esc(c)}</span>
             </div>
-          </button>`;
+          </button>${strikeBtnHtml(q,i,S.submitted)}</div>`;
         }).join("")}
     </div>
 
@@ -1438,6 +1452,46 @@ function passQ(){
   }
 }
 
+
+/* ---- 선지 지우기: 수동 지움 + 지문 판단(ㄱ○/ㄱ×)으로 자동 지움 ---- */
+function elimInfo(q){
+  if(!q || q.type==='ox' || !Array.isArray(q.choices) || !q.choices.length) return {kind:'plain'};
+  if(q._elim) return q._elim;
+  let info={kind:'plain'};
+  let combo=q.choices.map(c=>{ let m={}, r=/([ㄱ-ㅎ])\s*[\(（]\s*([○×OXoxＯＸ✕])\s*[\)）]/g, x; while((x=r.exec(c))) m[x[1]]=/[○OoＯ]/.test(x[2])?'O':'X'; return m; });
+  if(combo.every(m=>Object.keys(m).length)) info={kind:'combo', labels:[...new Set(combo.flatMap(m=>Object.keys(m)))].sort(), maps:combo};
+  else {
+    let sets=q.choices.map(c=>{ let t=String(c).trim(); return (/^[\sㄱ-ㅎ,·、및와과]+$/.test(t) && /[ㄱ-ㅎ]/.test(t)) ? new Set(t.match(/[ㄱ-ㅎ]/g)) : null; });
+    if(sets.every(Boolean)){
+      let head=String(q.text||'').split(/\n\s*ㄱ\s*[.．]|ㄱ\s*[.．]/)[0];
+      info={kind:'list', labels:[...new Set(sets.flatMap(st=>[...st]))].sort(), sets, neg:/옳지\s*않|틀린|잘못|부적절|아닌\s*것/.test(head)};
+    }
+  }
+  try{ Object.defineProperty(q,'_elim',{value:info,enumerable:false,configurable:true}); }catch(e){}
+  return info;
+}
+function elimState(id){ S.elim=S.elim||{}; return S.elim[id]||(S.elim[id]={j:{},m:{}}); }
+function elimAuto(q,i){
+  let info=elimInfo(q), J=elimState(q.id).j;
+  for(let L in J){
+    if(info.kind==='combo'){ let v=info.maps[i][L]; if(v && v!==J[L]) return true; }
+    else if(info.kind==='list'){ let want = info.neg ? J[L]==='X' : J[L]==='O'; let has=info.sets[i].has(L); if(want!==has) return true; }
+  }
+  return false;
+}
+function isStruck(q,i){ let m=elimState(q.id).m; return (i in m) ? m[i] : elimAuto(q,i); }
+function findQ(id){ return (S.queue||[]).find(x=>x.id===id) || (S.testQueue||[]).find(x=>x.id===id) || bank.find(x=>x.id===id); }
+function elimToggle(id,i){ let q=findQ(id); if(!q) return; let st=elimState(id); st.m[i]=!isStruck(q,i); render(); }
+function elimJudge(id,L,v){ let st=elimState(id); if(st.j[L]===v) delete st.j[L]; else st.j[L]=v; st.m={}; render(); }
+function elimReset(id){ if(S.elim) delete S.elim[id]; render(); }
+function elimBarHtml(q, locked){
+  let info=elimInfo(q); if(locked || (info.kind!=='combo' && info.kind!=='list')) return '';
+  let J=elimState(q.id).j, id=esc(q.id);
+  return `<div class="elimBar"><span>지문 판단${info.kind==='list'&&info.neg?' <small>(옳지 않은 것 고르기)</small>':''}</span>
+    ${info.labels.map(L=>`<span class="ejg"><span class="ejl">${L}</span><button class="ej ${J[L]==='O'?'onO':''}" onclick="elimJudge('${id}','${L}','O')">○</button><button class="ej ${J[L]==='X'?'onX':''}" onclick="elimJudge('${id}','${L}','X')">×</button></span>`).join('')}
+    <button class="ejr" onclick="elimReset('${id}')">초기화</button></div>`;
+}
+function strikeBtnHtml(q,i,locked){ if(locked) return ''; let st=isStruck(q,i); return `<button class="strikeBtn ${st?'on':''}" onclick="elimToggle('${esc(q.id)}',${i})" aria-label="선지 ${i+1} 지우기">${st?'복원':'지움'}</button>`; }
 function choose(a){
   if(S.submitted) return;
   let q = S.queue[S.qi];
@@ -1491,6 +1545,7 @@ function testPlayPage(){
       ${q.multi ? `<span class="badge warn">모두 고르시오 (복수정답)</span>` : ''}
       ${q.noAnswer ? `<span class="badge warn">상법 개정으로 정답 없음</span>` : ''}
       <div class="qtext">${qTextHtml(q)}</div>
+      ${elimBarHtml(q, false)}
       <div class="answers ${q.type==='ox'?'oxRow':''}">
         ${q.type === 'ox'
           ? ["O","X"].map(a=>{
@@ -1500,12 +1555,12 @@ function testPlayPage(){
           : q.choices.map((c, i)=>{
             let numStr = String(i+1);
             let isSel = curAns.includes(numStr);
-            return `<button class="answer ${isSel?'sel':''}" onclick="chooseTestAnswer('${numStr}')">
+            return `<div class="choiceRow"><button class="answer ${isSel?'sel':''} ${isStruck(q,i)?'struck':''}" onclick="chooseTestAnswer('${numStr}')">
               <div style="display:flex;align-items:flex-start;gap:10px">
                 <span class="badge ${isSel?'blue':'gray'}" style="min-width:26px;text-align:center">${numStr}</span>
                 <span style="flex:1">${esc(c)}</span>
               </div>
-            </button>`;
+            </button>${strikeBtnHtml(q,i,false)}</div>`;
           }).join('')
         }
       </div>
@@ -2393,7 +2448,7 @@ function resumePool(back){
   stopTimer();
   S.setupTimerEnabled = !!ls.timerEnabled; S.setupTimerSeconds = ls.timerSeconds || 30;
   S.showSetupModal = false;
-  S.queue = qs; S.returnQuiz = null; S.quizBack = back; S.quizLabel = ls.label || "";
+  S.elim = {}; S.queue = qs; S.returnQuiz = null; S.quizBack = back; S.quizLabel = ls.label || "";
   beginSet(qs, false);
   let log = ls.log || {}; qs.forEach(q => { if(log[q.id]) S.setLog[q.id] = log[q.id]; });
   ls.queueIds = qs.map(q => q.id); ls.log = S.setLog;
@@ -2411,7 +2466,7 @@ function resumeLast(){
   if(ls.unitSrc !== undefined) S.unitSrc = ls.unitSrc;
   S.setupOrder = "sequential"; S.showSetupModal = false;
   settings.lastSession = ls;
-  S.queue = qs; S.returnQuiz = null; S.quizBack = "setupPage";
+  S.elim = {}; S.queue = qs; S.returnQuiz = null; S.quizBack = "setupPage";
   S.quizLabel = ls.label || scopeLabel();
   beginSet(qs, false);
   let log = ls.log || {}; qs.forEach(q => { if(log[q.id]) S.setLog[q.id] = log[q.id]; });
@@ -2487,7 +2542,7 @@ function startCustomQuiz(){
   saveLastSession();
   S.group="민사법"; S.subject="상법";
   let ls0 = settings.lastSession; if(ls0){ ls0.queueIds = queue.map(q=>q.id); ls0.log = {}; ls0.qi = 0; ls0.label = scopeLabel(); ls0.unitSrc = S.unitSrc||""; persistLastSession(); }
-  S.queue=queue; S.qi=0; S.selected=[]; S.submitted=false; S.retryPrompt=false; S.retrying=false;
+  S.elim = {}; S.queue=queue; S.qi=0; S.selected=[]; S.submitted=false; S.retryPrompt=false; S.retrying=false;
   S.quizLabel = scopeLabel(); S.quizBack = "setupPage"; S.returnQuiz = null;
   beginSet(queue, false); saveSetupPrefs();
   S.screen="quizPage";
@@ -2555,7 +2610,7 @@ function startTestExam(){
   let list = testList();
   if(!list.length){ alert("선택하신 조건에 해당하는 문제가 없습니다."); return; }
   let ordered = shuffleArray(list);
-  S.testQueue = ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
+  S.elim = {}; S.testQueue = ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
   S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {};
   S.testTimeLeft = S.testMinutes * 60;
   S.testCurrentEnterTime = Date.now();
@@ -3061,7 +3116,7 @@ function restartSet(wrongOnly){
   let list = wrongOnly ? setWrongList() : (S.setQueue||[]).slice();
   if(!list.length){ alert(wrongOnly ? "틀린 문제가 없습니다." : "풀 문제가 없습니다."); return; }
   stopTimer();
-  S.queue = list; S.qi = 0; S.selected = []; S.submitted = false; S.retryPrompt = false; S.retrying = false;
+  S.elim = {}; S.queue = list; S.qi = 0; S.selected = []; S.submitted = false; S.retryPrompt = false; S.retrying = false;
   S.returnQuiz = null; S.setupTimerEnabled = !!S.setTimer;
   S.quizBack = S.setBack || "home";
   S.quizLabel = (S.setBaseLabel || subjName(SUBJ)) + (wrongOnly ? " · 오답 다시" : " · 다시 풀기");
