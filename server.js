@@ -145,6 +145,39 @@ async function seedAll() {
   try { await wipeSubjectRecords('이광희', 'civil', 'wipe_civil_lkh_v1'); } catch (e) { console.error('기록 삭제 실패:', e.message); }
   try { await moveDay('이광희', '2026-12-07', '2026-12-06', 'move_day_lkh_1207'); } catch (e) { console.error('날짜 이동 실패:', e.message); }
   try { await importFinalChecks('data/import/lkh_final.json', 'import_final_lkh_v1'); } catch (e) { console.error('막판체크 가져오기 실패:', e.message); }
+  try { await wipeLatestDayWrongs('이광희', ['2026-12-07', '2026-12-08'], 'wipe_wrong_lkh_1208'); } catch (e) { console.error('오답 기록 삭제 실패:', e.message); }
+}
+// 1회용: 가장 최근 학습일에 '마지막 풀이가 오답'으로 남은 문항의 그 오답 1회를 되돌림(테스트에서 안 푼 문제가 오답 처리된 것 정리)
+async function wipeLatestDayWrongs(u, allowDays, flag) {
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  const mx = await q(`SELECT MAX(last) AS m FROM user_stats WHERE username = $1`, [u]);
+  if (!mx.rows[0] || !mx.rows[0].m) return;
+  const day = kstDay(new Date(mx.rows[0].m));
+  if (!allowDays.includes(day)) { console.log(`오답 정리 건너뜀: 최근 학습일 ${day}`); return; }
+  const start = new Date(Date.parse(day + 'T00:00:00Z') - 6 * 3600 * 1000).toISOString();
+  const end = new Date(Date.parse(day + 'T00:00:00Z') + 18 * 3600 * 1000).toISOString();
+  const rows = (await q(`SELECT question_id, attempts, wrong FROM user_stats
+    WHERE username = $1 AND last >= $2 AND last < $3 AND COALESCE(streak, 0) = 0 AND wrong > 0`, [u, start, end])).rows;
+  const ids = new Set(rows.map(r => r.question_id));
+  const apps = new Map((await q(`SELECT id, app FROM questions WHERE id = ANY($1::text[])`, [[...ids]])).rows.map(r => [r.id, r.app]));
+  const seen = new Set(), perSubj = new Map();
+  let groups = 0;
+  for (const r of rows) {
+    if (r.attempts <= 1) await q(`DELETE FROM user_stats WHERE username = $1 AND question_id = $2`, [u, r.question_id]);
+    else await q(`UPDATE user_stats SET attempts = attempts - 1, wrong = wrong - 1 WHERE username = $1 AND question_id = $2`, [u, r.question_id]);
+    if (seen.has(r.question_id)) continue;   // 연결 문항(같은 문제)은 일일 집계에서 한 번만
+    withPartners(r.question_id).forEach(x => seen.add(x));
+    groups++;
+    const a = apps.get(r.question_id);
+    if (a) perSubj.set(a, (perSubj.get(a) || 0) + 1);
+  }
+  if (groups) {
+    await q(`UPDATE user_daily SET attempts = GREATEST(0, attempts - $3) WHERE username = $1 AND day = $2`, [u, day, groups]);
+    for (const [sj, n] of perSubj) await q(`UPDATE user_daily_subj SET attempts = GREATEST(0, attempts - $4) WHERE username = $1 AND day = $2 AND subj = $3`, [u, day, sj, n]);
+  }
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`${u} ${day} 오답 기록 정리: 문항 ${rows.length}개(문제 ${groups}개)`);
 }
 // 1회용: 다른 앱 백업의 막판체크를 해당 계정에 추가
 async function importFinalChecks(file, flag) {
