@@ -352,7 +352,7 @@ let allBank = [];
 let appInfo = {title:"변시짱", exams:[], categoryOrder:[], version:""};
 // 변시짱: 현재 과목, 과목 목록, 과목별 설정 묶음
 let SUBJ = null, subjectsList = [], rootSettings = {}, todayBySubj = [], subjectsLoaded = false;
-const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(푸에테)","민사법"],["sangbeop2026","상법(기말대비용)","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"]];
+const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(푸에테)","민사법"],["sangbeop2026","상법(기말대비용)","민사법"],["choipan","민/상 최판","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"]];
 function subjName(k){ let x = SUBJ_ORDER.find(v=>v[0]===k); return x ? x[1] : k; }
 function lsKey(k){ return SUBJ && SUBJ !== "sangbeop2026" ? k + "_" + SUBJ : k; }
 const FS_LEVELS = [["0.9","작게"],["1","보통"],["1.15","크게"]];

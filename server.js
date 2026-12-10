@@ -101,6 +101,7 @@ const SUBJECTS = [
   { key: 'civpro', name: '민사소송법', group: '민사법' },
   { key: 'combar', name: '상법(푸에테)', group: '민사법' },
   { key: 'sangbeop2026', name: '상법(기말대비용)', group: '민사법' },
+  { key: 'choipan', name: '민/상 최판', group: '민사법' },
   { key: 'crim', name: '형법', group: '형사법' },
   { key: 'crimpro', name: '형사소송법', group: '형사법' }
 ];
