@@ -803,18 +803,18 @@ function toggleFinal(id){
   if(currentUser) api('/api/finalcheck', { method: 'POST', body: JSON.stringify({ id, on }) }).catch(e=>console.warn(e));
   render();
 }
-// 완벽 체크: 다시 안 봐도 되는 문제 — 계정별 저장, 풀이·테스트 대상에서 빠짐(테스트 '같이 풀기 코드' 사용 시만 포함)
+// 완벽이해: 다시 안 봐도 되는 문제 — 계정별 저장, 풀이·테스트 대상에서 빠짐(테스트 '같이 풀기 코드' 사용 시만 포함)
 function isMastered(id){ return masteredSet.has(id); }
 function notMastered(q){ return !masteredSet.has(q.id); }
 function toggleMastered(id){
-  if(!requireLogin("완벽 체크")) return;
+  if(!requireLogin("완벽이해")) return;
   let on = !isMastered(id);
   setMastered(on ? [...mastered, id] : mastered.filter(x=>x!==id));
   api('/api/mastered', { method: 'POST', body: JSON.stringify({ id, on }) }).catch(e=>console.warn(e));
   render();
 }
 function masteredBtn(id){ let on = isMastered(id);
-  return `<button class="finalBtn mBtn ${on?'on':''}" onclick="toggleMastered('${esc(id)}')" title="완벽 체크 — 다시 안 봐도 되는 문제 (키보드 D)" aria-label="완벽 체크">✓<span>완벽</span></button>`; }
+  return `<button class="finalBtn mBtn ${on?'on':''}" onclick="toggleMastered('${esc(id)}')" title="완벽이해 — 다시 안 봐도 되는 문제 (키보드 Z)" aria-label="완벽이해">✓<span>완벽이해</span></button>`; }
 function finalBtn(id){ let on = isFinal(id);
   return `<button class="finalBtn ${on?'on':''}" onclick="toggleFinal('${esc(id)}')" title="막판체크 (키보드 F)" aria-label="막판체크">${ICON.flag}<span>막판</span></button>`; }
 function setNote(id,v){
@@ -2202,7 +2202,7 @@ function bankPage(){
       <label>정렬${sel('sort', [["toc","목차순"],["exam","회차순(오래된 순)"],["examDesc","회차순(최신 순)"],["wrong","오답 많은 순"],["rate","정답률 낮은 순"],["edited","최근 수정 순"],["subj","과목순"]], F.sort)}</label>
       <label>대단원${sel('p1', [["","전체 대단원"],...Object.keys(tree).map(k=>[k,k])], F.p1)}</label>
       <label>중단원${sel('p2', [["","전체 중단원"],...p2opts.map(k=>[k,k])], F.p2)}</label>
-      <label style="grid-column:1/-1">보기${sel('only', [["","전체 문제"],["edited","수정된 문제만"],["wrong","틀린 적 있는 문제"],["unsolved","안 푼 문제"],["bookmark","북마크한 문제"],["mastered","완벽 체크한 문제"],["nopending","해설 없는 문제"],["review","AI 해설 검토 필요"],["hidden","숨긴 문제"]], F.only)}</label>
+      <label style="grid-column:1/-1">보기${sel('only', [["","전체 문제"],["edited","수정된 문제만"],["wrong","틀린 적 있는 문제"],["unsolved","안 푼 문제"],["bookmark","북마크한 문제"],["mastered","완벽이해 문제"],["nopending","해설 없는 문제"],["review","AI 해설 검토 필요"],["hidden","숨긴 문제"]], F.only)}</label>
     </div>
     ${(F.subj||F.src||F.p1||F.p2||F.only||S.search||F.sort!=='toc') ? `<button class="badge btn" style="margin-bottom:10px" onclick="S.bankF={src:'',p1:'',p2:'',only:'',sort:'toc',subj:''};S.search='';S.bankLimit=100;render()">↺ 조건 초기화</button>` : ''}
     <div id="bankListContainer">
@@ -2653,7 +2653,7 @@ function testSetupPage(){
       </div>
       <div style="margin-top:18px">
         <b>5. 같이 풀기 코드 <small class="meta">(선택)</small></b>
-        <div class="meta" style="margin:4px 0 8px">친구와 같은 범위·같은 코드로 시작하면 같은 문제가 같은 순서로 나옵니다. 문제 수가 다르면 앞쪽 문제가 겹칩니다. 코드를 넣으면 완벽 체크한 문제도 포함됩니다.</div>
+        <div class="meta" style="margin:4px 0 8px">친구와 같은 범위·같은 코드로 시작하면 같은 문제가 같은 순서로 나옵니다. 문제 수가 다르면 앞쪽 문제가 겹칩니다. 코드를 넣으면 완벽이해 문제도 포함됩니다.</div>
         <div style="display:flex;gap:8px">
           <input id="tcCode" inputmode="numeric" maxlength="8" placeholder="코드 없음 = 무작위" value="${esc(S.testCode||'')}" oninput="S.testCode=this.value.trim()" style="flex:1;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">
           <button class="secondary" style="white-space:nowrap;flex:none;padding:0 14px" onclick="S.testCode=String(1000+Math.floor(Math.random()*9000));render()">코드 만들기</button>
@@ -3075,7 +3075,7 @@ document.addEventListener("keydown", function(e){
     if((k === "p" || k === "P" || k === "ㅔ") && S.setupTimerEnabled && !S.submitted){ e.preventDefault(); toggleTimerPause(); return; }
     if(k === "s" || k === "S" || k === "ㄴ"){ e.preventDefault(); toggleBook(q.id); return; }
     if(k === "f" || k === "F" || k === "ㄹ"){ e.preventDefault(); toggleFinal(q.id); return; }
-    if(k === "d" || k === "D" || k === "ㅇ"){ e.preventDefault(); toggleMastered(q.id); return; }
+    if(k === "z" || k === "Z" || k === "ㅋ"){ e.preventDefault(); toggleMastered(q.id); return; }
     if(k === " " || k === "Spacebar"){
       if(S.submitted && !S.retryPrompt){ e.preventDefault(); nextQ(); }
       else if(!S.submitted && q.type !== "ox" && S.selected && S.selected.length){ e.preventDefault(); submitQ(); }
