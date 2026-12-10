@@ -269,6 +269,7 @@ body{background:var(--paper);color:var(--ink);font-family:"Pretendard Variable",
 .wrongCnt small{font-size:12px;color:#777;font-weight:600}.wrongCnt b{font-size:22px;color:var(--red,#c02b2b)}
 .wrongCnt.on{border-color:var(--red,#c02b2b);background:var(--redTint,#fff3f3)}
 .finalBtn{display:inline-flex;align-items:center;gap:3px;border:1px solid #e3e3e3;background:#fff;color:#9aa3b2;border-radius:10px;padding:6px 9px;font-size:12px;font-weight:700;cursor:pointer;vertical-align:middle;min-height:36px}
+.mBtn.on{color:#1d6b3a!important;border-color:#8fcca3!important;background:#e3f5e8!important}
 .finalBtn svg{width:16px;height:16px}.finalBtn.on{color:#b26b00;border-color:#f0c36a;background:#fff4d6}.finalBtn.on svg{fill:#f5b301}
 .mixRow{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin:0 0 12px;cursor:pointer}.mixRow input{width:18px;height:18px}.mixRow small{color:#777;font-weight:500}
 .timerRow{display:flex;gap:8px;align-items:center;margin-top:8px}.timerRow select{padding:8px;border-radius:10px;border:1px solid #ddd;font-size:14px}
@@ -404,7 +405,8 @@ let daily = [];
 let loaded = false, loadError = false;
 let stats = {};
 let settings = {lastSubject:null, lastIndex:{}, lastId:{}};
-let bookmarks = [], finalChecks = [];
+let bookmarks = [], finalChecks = [], mastered = [], masteredSet = new Set();
+function setMastered(arr){ mastered = arr || []; masteredSet = new Set(mastered); }
 let notes = {};
 let masterMeta = {version:6, bookTitle:"상법짱2026", processing:{lastSourcePage:null,hasIncompleteQuestion:false,incompleteQuestionId:null}, warnings:[]};
 
@@ -801,6 +803,18 @@ function toggleFinal(id){
   if(currentUser) api('/api/finalcheck', { method: 'POST', body: JSON.stringify({ id, on }) }).catch(e=>console.warn(e));
   render();
 }
+// 완벽 체크: 다시 안 봐도 되는 문제 — 계정별 저장, 풀이·테스트 대상에서 빠짐(테스트 '같이 풀기 코드' 사용 시만 포함)
+function isMastered(id){ return masteredSet.has(id); }
+function notMastered(q){ return !masteredSet.has(q.id); }
+function toggleMastered(id){
+  if(!requireLogin("완벽 체크")) return;
+  let on = !isMastered(id);
+  setMastered(on ? [...mastered, id] : mastered.filter(x=>x!==id));
+  api('/api/mastered', { method: 'POST', body: JSON.stringify({ id, on }) }).catch(e=>console.warn(e));
+  render();
+}
+function masteredBtn(id){ let on = isMastered(id);
+  return `<button class="finalBtn mBtn ${on?'on':''}" onclick="toggleMastered('${esc(id)}')" title="완벽 체크 — 다시 안 봐도 되는 문제 (키보드 D)" aria-label="완벽 체크">✓<span>완벽</span></button>`; }
 function finalBtn(id){ let on = isFinal(id);
   return `<button class="finalBtn ${on?'on':''}" onclick="toggleFinal('${esc(id)}')" title="막판체크 (키보드 F)" aria-label="막판체크">${ICON.flag}<span>막판</span></button>`; }
 function setNote(id,v){
@@ -1382,7 +1396,7 @@ function quizPage(){
       <span class="meta"><b>${S.qi+1}</b> / ${S.queue.length} 문제 · 누적정답률 ${t.attempts?Math.round(t.correct/t.attempts*100):0}% (${t.attempts}회)</span>
       <span>
         ${currentUser ? `<button class="badge btn" onclick="openEdit('${esc(q.id)}')">수정</button>` : ''}
-        ${finalBtn(q.id)}
+        ${masteredBtn(q.id)}${finalBtn(q.id)}
         <button class="starBtn ${bookmarks.includes(q.id)?'on':''}" onclick="toggleBook('${esc(q.id)}')" title="북마크 (키보드 S)" aria-label="북마크">${bookmarks.includes(q.id)?"★":"☆"}</button>
       </span>
     </div>
@@ -1530,7 +1544,7 @@ async function resetProgress(){
   catch(e){ alert("초기화 실패: " + e.message); return; }
   stats = {}; settings = {lastSubject:null, lastIndex:{}, lastId:{}, gradThreshold:0};
   rootSettings = {subjects:{}}; if(SUBJ) rootSettings.subjects[SUBJ] = settings;
-  bookmarks = []; finalChecks = []; notes = {}; daily = []; todayBySubj = [];
+  bookmarks = []; finalChecks = []; setMastered([]); notes = {}; daily = []; todayBySubj = [];
   alert("학습기록이 초기화되었습니다.");
   render();
 }
@@ -1670,7 +1684,7 @@ function renderTestResultItems(){
         <span class="badge ${it.isCorr?'good':(it.unanswered?'gray':'red')}">${it.isCorr?'정답':(it.unanswered?'안 품':'오답')}</span>
         ${it.confused?'<span class="badge warn">헷갈림</span>':''}
         <span class="txt">${qTextHtml(q)}</span>
-        <span class="resTools" onclick="event.preventDefault();event.stopPropagation()">${finalBtn(q.id)}<button class="starBtn ${bk?'on':''}" onclick="toggleBook('${esc(q.id)}')" aria-label="별표">${bk?'★':'☆'}</button></span>
+        <span class="resTools" onclick="event.preventDefault();event.stopPropagation()">${masteredBtn(q.id)}${finalBtn(q.id)}<button class="starBtn ${bk?'on':''}" onclick="toggleBook('${esc(q.id)}')" aria-label="별표">${bk?'★':'☆'}</button></span>
         <span class="sec">${it.spent}초</span>
         <span class="chev">▶</span>
       </summary>
@@ -1717,7 +1731,7 @@ function selOf(target){ return target === "test" ? S.testSel : target === "wrong
 // 목차·회차 선택기의 대상 문제 (setup: 단원별 풀기 / test: 테스트 / wrong: 오답노트)
 function pickerBase(target, qtype){
   let base = target === "wrong" ? poolBase() : bank;
-  base = base.filter(q => qtype === "all" || q.type === qtype);
+  base = base.filter(q => (qtype === "all" || q.type === qtype) && (target === "test" && testCodeOn() || notMastered(q)));
   if(target === "setup") base = base.filter(unitSrcOk);
   return base;
 }
@@ -1731,8 +1745,8 @@ function bankIndex(){
   return S._bankIdx;
 }
 // 선택된 범위의 문제 목록 (회차별: 회차 순서 → 목차 순서 / 단원별: 목차 순서)
-function selList(type, mode, sel){
-  let base = bank.filter(q => q.type === type);
+function selList(type, mode, sel, inclMastered){
+  let base = bank.filter(q => q.type === type && (inclMastered || notMastered(q)));
   if(mode === "exam"){
     let set = new Set(sel.exams);
     let idx = bankIndex();
@@ -1935,8 +1949,9 @@ function nextQ(){
 }
 
 // ---------- 테스트 ----------
+function testCodeOn(){ return !!String(S.testCode||'').trim(); }
 function testList(){
-  return selList(S.testType, S.testScope === "all" ? null : S.testScope, S.testSel);
+  return selList(S.testType, S.testScope === "all" ? null : S.testScope, S.testSel, testCodeOn());
 }
 // ---------- 설정 ----------
 function setGrad(n){
@@ -2109,6 +2124,7 @@ function getFilteredBankQuestions(){
     if(F.only === "wrong" && !(st(q.id).wrong > 0)) return false;
     if(F.only === "unsolved" && st(q.id).attempts > 0) return false;
     if(F.only === "bookmark" && !bookmarks.includes(q.id)) return false;
+    if(F.only === "mastered" && !isMastered(q.id)) return false;
     if(F.only === "nopending" && !(m.explanationPending)) return false;
     if(F.only === "review" && !(m.review)) return false;
     if(S.search){
@@ -2186,7 +2202,7 @@ function bankPage(){
       <label>정렬${sel('sort', [["toc","목차순"],["exam","회차순(오래된 순)"],["examDesc","회차순(최신 순)"],["wrong","오답 많은 순"],["rate","정답률 낮은 순"],["edited","최근 수정 순"],["subj","과목순"]], F.sort)}</label>
       <label>대단원${sel('p1', [["","전체 대단원"],...Object.keys(tree).map(k=>[k,k])], F.p1)}</label>
       <label>중단원${sel('p2', [["","전체 중단원"],...p2opts.map(k=>[k,k])], F.p2)}</label>
-      <label style="grid-column:1/-1">보기${sel('only', [["","전체 문제"],["edited","수정된 문제만"],["wrong","틀린 적 있는 문제"],["unsolved","안 푼 문제"],["bookmark","북마크한 문제"],["nopending","해설 없는 문제"],["review","AI 해설 검토 필요"],["hidden","숨긴 문제"]], F.only)}</label>
+      <label style="grid-column:1/-1">보기${sel('only', [["","전체 문제"],["edited","수정된 문제만"],["wrong","틀린 적 있는 문제"],["unsolved","안 푼 문제"],["bookmark","북마크한 문제"],["mastered","완벽 체크한 문제"],["nopending","해설 없는 문제"],["review","AI 해설 검토 필요"],["hidden","숨긴 문제"]], F.only)}</label>
     </div>
     ${(F.subj||F.src||F.p1||F.p2||F.only||S.search||F.sort!=='toc') ? `<button class="badge btn" style="margin-bottom:10px" onclick="S.bankF={src:'',p1:'',p2:'',only:'',sort:'toc',subj:''};S.search='';S.bankLimit=100;render()">↺ 조건 초기화</button>` : ''}
     <div id="bankListContainer">
@@ -2250,7 +2266,7 @@ function isActiveWrong(q){ return st(q.id).wrong > 0 && (S.showGraduated ? isGra
 // 오답 대상(졸업 여부·오답 횟수 필터 반영)
 function wrongBase(cntFilter){
   let c = cntFilter === undefined ? S.wrongCnt : cntFilter;
-  return bank.filter(q => isActiveWrong(q) && wrongCntOk(q, c));
+  return bank.filter(q => notMastered(q) && isActiveWrong(q) && wrongCntOk(q, c));
 }
 const POOL = {
   wrong: {page: "wrongPage", title: "오답노트", noun: "오답"},
@@ -2260,9 +2276,9 @@ const POOL = {
 // 현재 화면의 풀이 대상: 오답 / 막판체크(+별표 섞기) / 별표(+막판체크 섞기)
 function poolBase(){
   let c = POOL[S.poolKind] || POOL.wrong;
-  if(S.poolKind === "wrong") return bank.filter(q => isActiveWrong(q) && wrongCntOk(q, S.wrongCnt));
+  if(S.poolKind === "wrong") return bank.filter(q => notMastered(q) && isActiveWrong(q) && wrongCntOk(q, S.wrongCnt));
   let mix = P().mix;
-  return bank.filter(q => c.has(q) || (mix && c.mixHas(q)));
+  return bank.filter(q => notMastered(q) && (c.has(q) || (mix && c.mixHas(q))));
 }
 function poolSolveList(){
   let base = pickerBase("wrong", S.wrongType), p = P();
@@ -2360,7 +2376,7 @@ function wrongListPage(){
       ${q.meta&&q.meta.exam?`<span class="badge gray">${esc(q.meta.exam)}</span>`:''}
       ${isGraduated(q.id)&&t.wrong>0?`<span class="badge good">졸업</span>`:''}
       ${notes[q.id]?`<span class="badge blue">메모</span>`:''}
-      <span style="margin-left:auto;display:flex;align-items:center" onclick="event.stopPropagation()">${finalBtn(q.id)}<button class="starBtn ${bk?'on':''}" style="font-size:24px;min-height:36px" onclick="toggleBook('${esc(q.id)}')" aria-label="별표">${bk?'★':'☆'}</button></span>
+      <span style="margin-left:auto;display:flex;align-items:center" onclick="event.stopPropagation()">${masteredBtn(q.id)}${finalBtn(q.id)}<button class="starBtn ${bk?'on':''}" style="font-size:24px;min-height:36px" onclick="toggleBook('${esc(q.id)}')" aria-label="별표">${bk?'★':'☆'}</button></span>
     </div>
     <small style="color:#777">${esc(path.slice(1).join(" > ") || top)}</small>
     <p style="white-space:pre-wrap;margin:6px 0"><b>${esc(q.text.length>220?q.text.slice(0,220)+'…':q.text)}</b></p>
@@ -2637,7 +2653,7 @@ function testSetupPage(){
       </div>
       <div style="margin-top:18px">
         <b>5. 같이 풀기 코드 <small class="meta">(선택)</small></b>
-        <div class="meta" style="margin:4px 0 8px">친구와 같은 범위·같은 코드로 시작하면 같은 문제가 같은 순서로 나옵니다. 문제 수가 다르면 앞쪽 문제가 겹칩니다.</div>
+        <div class="meta" style="margin:4px 0 8px">친구와 같은 범위·같은 코드로 시작하면 같은 문제가 같은 순서로 나옵니다. 문제 수가 다르면 앞쪽 문제가 겹칩니다. 코드를 넣으면 완벽 체크한 문제도 포함됩니다.</div>
         <div style="display:flex;gap:8px">
           <input id="tcCode" inputmode="numeric" maxlength="8" placeholder="코드 없음 = 무작위" value="${esc(S.testCode||'')}" oninput="S.testCode=this.value.trim()" style="flex:1;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">
           <button class="secondary" style="white-space:nowrap;flex:none;padding:0 14px" onclick="S.testCode=String(1000+Math.floor(Math.random()*9000));render()">코드 만들기</button>
@@ -2903,6 +2919,7 @@ async function fetchBootstrap(){
     stats = data.stats || {};
     bookmarks = data.bookmarks || [];
     finalChecks = data.finalChecks || [];
+    setMastered(data.mastered);
     notes = data.notes || {};
     isAdmin = !!data.isAdmin;
     // 과목별 설정: 예전 설정(상법짱)은 상법(기말)으로 옮김
@@ -3036,7 +3053,7 @@ function render(){
 function clearLogin(){
   currentUser = null; authToken = null; isAdmin = false;
   localStorage.removeItem("law_quiz_user"); localStorage.removeItem("law_quiz_token");
-  stats = {}; bookmarks = []; finalChecks = []; notes = {}; daily = [];
+  stats = {}; bookmarks = []; finalChecks = []; setMastered([]); notes = {}; daily = [];
 }
 
 // 해설이 5줄을 넘으면 접기/펼치기
@@ -3058,6 +3075,7 @@ document.addEventListener("keydown", function(e){
     if((k === "p" || k === "P" || k === "ㅔ") && S.setupTimerEnabled && !S.submitted){ e.preventDefault(); toggleTimerPause(); return; }
     if(k === "s" || k === "S" || k === "ㄴ"){ e.preventDefault(); toggleBook(q.id); return; }
     if(k === "f" || k === "F" || k === "ㄹ"){ e.preventDefault(); toggleFinal(q.id); return; }
+    if(k === "d" || k === "D" || k === "ㅇ"){ e.preventDefault(); toggleMastered(q.id); return; }
     if(k === " " || k === "Spacebar"){
       if(S.submitted && !S.retryPrompt){ e.preventDefault(); nextQ(); }
       else if(!S.submitted && q.type !== "ox" && S.selected && S.selected.length){ e.preventDefault(); submitQ(); }
@@ -3279,7 +3297,7 @@ async function exportStudyJson(){
   let d;
   try { d = await fetchAllStudy(); } catch(e){ alert("학습기록을 불러오지 못했습니다: " + e.message); return; }
   let data = {app:"all", kind:"study", version:2, user:currentUser||null, exportedAt:new Date().toISOString(),
-    stats:d.stats||{}, bookmarks:d.bookmarks||[], finalChecks:d.finalChecks||[], notes:d.notes||{}, daily:d.daily||[], dailySubj:d.dailySubj||[], settings:d.settings||settings};
+    stats:d.stats||{}, bookmarks:d.bookmarks||[], finalChecks:d.finalChecks||[], mastered:d.mastered||[], notes:d.notes||{}, daily:d.daily||[], dailySubj:d.dailySubj||[], settings:d.settings||settings};
   downloadFile(`변시짱_학습기록백업_${currentUser||'guest'}_${stamp()}.json`, JSON.stringify(data, null, 1), "application/json");
 }
 function exportBank(){

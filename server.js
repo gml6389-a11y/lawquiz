@@ -73,6 +73,7 @@ async function initDb() {
     )`);
   await q(`CREATE TABLE IF NOT EXISTS user_bookmarks (username TEXT, question_id TEXT, PRIMARY KEY (username, question_id))`);
   await q(`CREATE TABLE IF NOT EXISTS user_finalcheck (username TEXT, question_id TEXT, PRIMARY KEY (username, question_id))`);
+  await q(`CREATE TABLE IF NOT EXISTS user_mastered (username TEXT, question_id TEXT, PRIMARY KEY (username, question_id))`);
   await q(`CREATE TABLE IF NOT EXISTS user_settings (username TEXT PRIMARY KEY, settings_json TEXT)`);
   // 계정별 날짜(한국시간)별 풀이 집계
   await q(`CREATE TABLE IF NOT EXISTS user_daily (username TEXT, day TEXT, attempts INTEGER DEFAULT 0, correct INTEGER DEFAULT 0, PRIMARY KEY (username, day))`);
@@ -422,14 +423,15 @@ app.get('/api/bootstrap', optionalAuth, wrap(async (req, res) => {
   const appInfo = subj ? (appInfos[subj] || { key: subj, title: subj, exams: [], categoryOrder: [] }) : { title: '변시짱' };
   const emptySettings = { lastSubject: null, lastIndex: {}, lastId: {} };
   if (!username) {
-    return sendJson(req, res, { app: appInfo, subj, subjects, bank, bankSame, bankVer: subj ? subj + ':' + ver : null, user: null, stats: {}, bookmarks: [], finalChecks: [], notes: {}, settings: emptySettings });
+    return sendJson(req, res, { app: appInfo, subj, subjects, bank, bankSame, bankVer: subj ? subj + ':' + ver : null, user: null, stats: {}, bookmarks: [], finalChecks: [], mastered: [], notes: {}, settings: emptySettings });
   }
-  const [sr, br, setr, fr] = await Promise.all([
+  const [sr, br, setr, fr, mr] = await Promise.all([
     subj ? q(`SELECT s.* FROM user_stats s JOIN questions qq ON qq.id = s.question_id WHERE s.username = $1 AND qq.app = $2`, [username, subj])
          : Promise.resolve({ rows: [] }),
     q(`SELECT question_id FROM user_bookmarks WHERE username = $1`, [username]),
     q(`SELECT settings_json FROM user_settings WHERE username = $1`, [username]),
-    q(`SELECT question_id FROM user_finalcheck WHERE username = $1`, [username])
+    q(`SELECT question_id FROM user_finalcheck WHERE username = $1`, [username]),
+    q(`SELECT question_id FROM user_mastered WHERE username = $1`, [username])
   ]);
   const stats = {}, notes = {};
   sr.rows.forEach(s => {
@@ -439,7 +441,7 @@ app.get('/api/bootstrap', optionalAuth, wrap(async (req, res) => {
   const bookmarks = br.rows.map(b => b.question_id);
   let settings = emptySettings;
   if (setr.rows[0] && setr.rows[0].settings_json) { try { settings = JSON.parse(setr.rows[0].settings_json); } catch (e) {} }
-  sendJson(req, res, { app: appInfo, subj, subjects, bank, bankSame, bankVer: subj ? subj + ':' + ver : null, user: username, isAdmin: username === ADMIN_NAME, stats, bookmarks, finalChecks: fr.rows.map(x => x.question_id), notes, settings });
+  sendJson(req, res, { app: appInfo, subj, subjects, bank, bankSame, bankVer: subj ? subj + ':' + ver : null, user: username, isAdmin: username === ADMIN_NAME, stats, bookmarks, finalChecks: fr.rows.map(x => x.question_id), mastered: mr.rows.map(x => x.question_id), notes, settings });
 }));
 
 // 2-1. 계정 생성 (이미 있는 아이디면 거절, 생성 기록 저장)
@@ -537,6 +539,7 @@ app.delete('/api/question/:id', requireAuth, wrap(async (req, res) => {
   await q(`DELETE FROM user_stats WHERE question_id = $1`, [id]);
   await q(`DELETE FROM user_bookmarks WHERE question_id = $1`, [id]);
   await q(`DELETE FROM user_finalcheck WHERE question_id = $1`, [id]);
+  await q(`DELETE FROM user_mastered WHERE question_id = $1`, [id]);
   res.json({ success: true });
 }));
 
@@ -585,13 +588,14 @@ app.post('/api/settings', requireAuth, wrap(async (req, res) => {
 // 전 과목 학습기록(백업·내보내기용)
 app.get('/api/mystudy', requireAuth, wrap(async (req, res) => {
   const u = req.user;
-  const [sr, br, dr, dsr, setr, fr] = await Promise.all([
+  const [sr, br, dr, dsr, setr, fr, mr] = await Promise.all([
     q(`SELECT * FROM user_stats WHERE username = $1`, [u]),
     q(`SELECT question_id FROM user_bookmarks WHERE username = $1`, [u]),
     q(`SELECT day, attempts, correct FROM user_daily WHERE username = $1 ORDER BY day DESC`, [u]),
     q(`SELECT day, subj, attempts, correct FROM user_daily_subj WHERE username = $1 ORDER BY day DESC, subj`, [u]),
     q(`SELECT settings_json FROM user_settings WHERE username = $1`, [u]),
-    q(`SELECT question_id FROM user_finalcheck WHERE username = $1`, [u])
+    q(`SELECT question_id FROM user_finalcheck WHERE username = $1`, [u]),
+    q(`SELECT question_id FROM user_mastered WHERE username = $1`, [u])
   ]);
   const stats = {}, notes = {};
   sr.rows.forEach(s => {
@@ -600,7 +604,7 @@ app.get('/api/mystudy', requireAuth, wrap(async (req, res) => {
   });
   let settings = {};
   if (setr.rows[0] && setr.rows[0].settings_json) { try { settings = JSON.parse(setr.rows[0].settings_json); } catch (e) {} }
-  sendJson(req, res, { stats, notes, bookmarks: br.rows.map(b => b.question_id), finalChecks: fr.rows.map(x => x.question_id), daily: dr.rows, dailySubj: dsr.rows, settings });
+  sendJson(req, res, { stats, notes, bookmarks: br.rows.map(b => b.question_id), finalChecks: fr.rows.map(x => x.question_id), mastered: mr.rows.map(x => x.question_id), daily: dr.rows, dailySubj: dsr.rows, settings });
 }));
 
 app.get('/api/daily', requireAuth, wrap(async (req, res) => {
@@ -625,6 +629,16 @@ app.post('/api/finalcheck', requireAuth, wrap(async (req, res) => {
   for (const qid of withPartners(id)) {
     if (on) await q(`INSERT INTO user_finalcheck (username, question_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [req.user, qid]);
     else await q(`DELETE FROM user_finalcheck WHERE username = $1 AND question_id = $2`, [req.user, qid]);
+  }
+  res.json({ success: true });
+}));
+
+// 6-2. 완벽 체크(다시 안 봐도 되는 문제) 토글 — 계정별 저장
+app.post('/api/mastered', requireAuth, wrap(async (req, res) => {
+  const { id, on } = req.body || {};
+  for (const qid of withPartners(id)) {
+    if (on) await q(`INSERT INTO user_mastered (username, question_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [req.user, qid]);
+    else await q(`DELETE FROM user_mastered WHERE username = $1 AND question_id = $2`, [req.user, qid]);
   }
   res.json({ success: true });
 }));
@@ -659,6 +673,7 @@ app.post('/api/reset-progress', requireAuth, wrap(async (req, res) => {
   await q(`DELETE FROM user_stats WHERE username = $1`, [u]);
   await q(`DELETE FROM user_bookmarks WHERE username = $1`, [u]);
   await q(`DELETE FROM user_finalcheck WHERE username = $1`, [u]);
+  await q(`DELETE FROM user_mastered WHERE username = $1`, [u]);
   await q(`DELETE FROM user_daily WHERE username = $1`, [u]);
   await q(`DELETE FROM user_daily_subj WHERE username = $1`, [u]);
   await q(`DELETE FROM user_settings WHERE username = $1`, [u]);
@@ -709,7 +724,7 @@ app.post('/api/admin/reset-password', requireAdmin, wrap(async (req, res) => {
 app.post('/api/admin/delete-user', requireAdmin, wrap(async (req, res) => {
   const name = String((req.body || {}).username || '');
   if (name === ADMIN_NAME) return res.status(400).json({ error: '관리자 계정은 삭제할 수 없습니다.' });
-  for (const t of ['user_stats', 'user_bookmarks', 'user_finalcheck', 'user_daily', 'user_daily_subj', 'user_settings', 'sessions']) {
+  for (const t of ['user_stats', 'user_bookmarks', 'user_finalcheck', 'user_mastered', 'user_daily', 'user_daily_subj', 'user_settings', 'sessions']) {
     await q(`DELETE FROM ${t} WHERE username = $1`, [name]);
   }
   const r = await q(`DELETE FROM users WHERE username = $1`, [name]);
