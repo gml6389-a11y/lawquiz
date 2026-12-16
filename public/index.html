@@ -357,7 +357,7 @@ let allBank = [];
 let appInfo = {title:"변시짱", exams:[], categoryOrder:[], version:""};
 // 변시짱: 현재 과목, 과목 목록, 과목별 설정 묶음
 let SUBJ = null, subjectsList = [], rootSettings = {}, todayBySubj = [], subjectsLoaded = false;
-const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(푸에테)","민사법"],["sangbeop2026","상법(기말대비용)","민사법"],["choipan","민/상 최판","민사법"],["family","가족법","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"]];
+const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(푸에테)","민사법"],["sangbeop2026","상법(기말대비용)","민사법"],["choipan","민/상 최판","민사법"],["family","가족법","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"],["mock2026","2026 모의(6·8·10)","모의고사"]];
 function subjName(k){ let x = SUBJ_ORDER.find(v=>v[0]===k); return x ? x[1] : k; }
 function lsKey(k){ return SUBJ && SUBJ !== "sangbeop2026" ? k + "_" + SUBJ : k; }
 const FS_LEVELS = [["0.9","작게"],["1","보통"],["1.15","크게"]];
@@ -2545,7 +2545,7 @@ function home(){
       <span style="display:flex;align-items:center">${currentUser?`<span class="heroUser">${esc(currentUser)}</span>`:''}<button class="iconBtn" aria-label="설정" onclick="go('settingsPage')">${ICON.gear}</button></span>
     </div>
     <div class="wordmark">${esc(appInfo.title || subjName(SUBJ))}</div>
-    <p>${SUBJ==='sangbeop2026' ? `기출 2012–2026 · 모의 2024–2026 · OX ${typeCount('ox')}문항 · 5지선다 ${typeCount('mcq')}문항` : `OX ${typeCount('ox')}문항`}</p>
+    <p>${SUBJ==='sangbeop2026' ? `기출 2012–2026 · 모의 2024–2026 · OX ${typeCount('ox')}문항 · 5지선다 ${typeCount('mcq')}문항` : hasMcq() ? `OX ${typeCount('ox')}문항 · 5지선다 ${typeCount('mcq')}문항` : `OX ${typeCount('ox')}문항`}</p>
   </section>
 
   ${!currentUser ? `<section class="section"><div class="notice warn">로그인하지 않으면 풀이 기록(오늘 정답률·오답노트·북마크)이 저장되지 않습니다. <a href="#" onclick="go('settingsPage');return false">로그인하기</a></div></section>` : ''}
@@ -2866,7 +2866,7 @@ function lastSubjKey(){
 function subjectPage(){
   let td = todayStat(), last = lastSubjKey();
   let cnt = k => { let x = subjectsList.find(v=>v.key===k); return x ? x.count : null; };
-  let groups = ["공법","민사법","형사법"];
+  let groups = ["공법","민사법","형사법","모의고사"];
   let solvedToday = SUBJ_ORDER.filter(([k]) => subjTodayStat(k).attempts > 0);
   return `<section class="hero">
     <div class="heroTop">
@@ -2899,7 +2899,7 @@ function subjectPage(){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       ${SUBJ_ORDER.filter(v=>v[2]===g).map(([k,n]) => `<button class="secondary" style="margin:0;padding:16px 12px;text-align:left;${k===last?'border:2px solid var(--navy)':''}" onclick="chooseSubject('${k}')">
         <b style="font-size:16px">${esc(n)}</b>${k===last?' <span class="badge blue">이어서</span>':''}<br>
-        <small class="meta">${cnt(k)!=null ? `${k==='sangbeop2026'?'OX·5지선다':'OX'} ${cnt(k)}문제` : ''}</small>
+        <small class="meta">${cnt(k)!=null ? `${(k==='sangbeop2026'||k==='mock2026')?'OX·5지선다':'OX'} ${cnt(k)}문제` : ''}</small>
       </button>`).join('')}
     </div>
   </section>`).join('')}

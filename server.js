@@ -105,7 +105,8 @@ const SUBJECTS = [
   { key: 'choipan', name: '민/상 최판', group: '민사법' },
   { key: 'family', name: '가족법', group: '민사법' },
   { key: 'crim', name: '형법', group: '형사법' },
-  { key: 'crimpro', name: '형사소송법', group: '형사법' }
+  { key: 'crimpro', name: '형사소송법', group: '형사법' },
+  { key: 'mock2026', name: '2026 모의(6·8·10)', group: '모의고사' }
 ];
 const SUBJ_KEYS = new Set(SUBJECTS.map(x => x.key));
 const subjFile = key => key === 'sangbeop2026' ? DATA_FILE : path.join(__dirname, 'data', 'subjects', key + '.json');
