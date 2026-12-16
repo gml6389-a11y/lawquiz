@@ -1707,7 +1707,7 @@ function testHistoryPage(){
     h.items.map(x=>`<div class="histRow" onclick="openTestHistory('${esc(String(x.id))}')">
         <div class="histMain">
           <b>${esc(fmtDate(x.at))}</b>
-          <span class="meta">${x.type==='mcq'?'5지선다':'OX'} · ${x.total}문제 · ${fmtSec(x.spent)}${x.code?` · 코드 ${esc(x.code)}`:''}</span>
+          <span class="meta">${x.recovered?'복원 · ':''}${x.type==='mcq'?'5지선다':'OX'} · ${x.total}문제${x.recovered?'':' · '+fmtSec(x.spent)}${x.code?` · 코드 ${esc(x.code)}`:''}</span>
           <span class="meta">정답 ${x.correct} · 오답 ${x.wrong}${x.unanswered?` · 안 품 ${x.unanswered}`:''}${x.confused?` · 헷갈림 ${x.confused}`:''}</span>
         </div>
         <b class="histScore">${x.score}점</b>
@@ -1719,7 +1719,10 @@ function testHistoryPage(){
       <p>${esc(subjName(SUBJ))} · ${currentUser ? `[${esc(currentUser)}] 계정에 저장` : '게스트 모드(이 기기에만 저장)'} · 눌러서 결과 다시 보기</p>
     </section>
     <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testHistoryPage')}</div></section>
-    <section class="section">${rows}</section>
+    <section class="section">${rows}
+      ${currentUser ? `<button class="secondary full" style="margin-top:14px;padding:12px" onclick="recoverTestHistory()">이력 기능 전에 푼 직전 테스트 복원</button>
+      <p class="meta" style="margin:6px 2px 0">테스트 종료 때 한꺼번에 채점된 기록을 찾아 정답/오답만 복원해요. 내가 고른 답·시간·안 푼 문제는 남아 있지 않아요.</p>` : ''}
+    </section>
     ${bottom()}`;
 }
 async function openTestHistory(id){
@@ -1734,13 +1737,22 @@ async function openTestHistory(id){
   (rec.items||[]).forEach((x, i)=>{
     let q = byId.get(x.id);
     if(!q){ missing++; return; }
-    items.push({ q, idx: i + 1, userAns: x.a || [], isCorr: !!x.c, unanswered: !!x.u, confused: !!x.f, spent: x.s || 0 });
+    items.push({ q, idx: i + 1, userAns: x.a || [], isCorr: !!x.c, unanswered: !!x.u, confused: !!x.f, spent: x.s || 0, recovered: !!x.r });
   });
   S.testResultData = { total: rec.total, items, correctCount: rec.correct, wrongCount: rec.wrong, unansweredCount: rec.unanswered || 0,
     confusedCount: rec.confused || 0, totalSpentSec: rec.spent || 0, score: rec.score, fromHistory: true, at: rec.at, missing };
   S.testResultView = "all"; S.testResOpen = {}; S.testResultSort = "order";
   S.screen = "testResultPage";
   render(); window.scrollTo(0,0);
+}
+async function recoverTestHistory(){
+  if(!confirm('가장 최근에 한꺼번에 채점된 테스트를 찾아 이력으로 저장할까요?')) return;
+  try {
+    let d = await api('/api/testhistory/recover', { method: 'POST', body: '{}' });
+    alert(`${fmtDate(d.at)} 테스트 ${d.total}문제(정답 ${d.correct})를 복원했어요.` + (d.subj !== SUBJ ? `\n과목: ${subjName(d.subj)}` : ''));
+    S.testHist = null;
+    if(d.subj !== SUBJ) await chooseSubject(d.subj, 'testHistoryPage'); else render();
+  } catch(e){ alert(e.message); }
 }
 async function deleteTestHistory(id){
   if(!confirm('이 테스트 기록을 삭제할까요?')) return;
@@ -1787,7 +1799,7 @@ function renderTestResultItems(){
       <div class="resBody">
         <p style="margin:10px 0 6px;white-space:pre-wrap">${qTextHtml(q)}</p>
         ${choicesHtml}
-        <p style="margin:8px 0 2px;color:${it.isCorr?'#245c35':'#c02b2b'}"><b>내 답:</b> ${esc(it.userAns.join(', ') || '미선택')}</p>
+        <p style="margin:8px 0 2px;color:${it.isCorr?'#245c35':'#c02b2b'}"><b>내 답:</b> ${it.recovered ? '(복원된 기록이라 선택한 답은 없음)' : esc(it.userAns.join(', ') || '미선택')}</p>
         <p style="margin:0;color:#173d2a"><b>정답:</b> ${esc(ansLabel(q))}</p>
         <div class="explain" style="margin-top:8px;padding-top:8px"><b>해설</b>${explainBlock(q)}${editorLine(q)}${srcLine(q)}</div>
         ${q.type!=='ox' && linkedOx(q.id).length ? `<button class="secondary full" onclick="startOxFromMcq('${esc(q.id)}','testResultPage')">이 문제 지문 OX로 풀기</button>` : ''}
