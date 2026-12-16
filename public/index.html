@@ -342,6 +342,11 @@ details{border-color:var(--line)}
 .rawExplain{font-size:calc(14px*var(--fs))}
 .subjChips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .subjChips button{margin:0;padding:7px 11px;font-size:13px;border-radius:999px}
+.histRow{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:#fff;cursor:pointer}
+.histRow:active{background:#f3f6f3}
+.histMain{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+.histScore{font-size:20px;color:#173d2a;white-space:nowrap}
+.histDel{border:none;background:none;color:#999;font-size:16px;padding:6px;cursor:pointer}
 </style>
 </head>
 <body><div id="app"></div>
@@ -900,10 +905,11 @@ function testResultPage(){
   let spentMin = Math.floor(res.totalSpentSec / 60);
   let spentSec = res.totalSpentSec % 60;
 
-  return topBar("시험 결과 리포트", "testSetupPage") + `
+  return topBar(res.fromHistory ? "지난 테스트 결과" : "시험 결과 리포트", res.fromHistory ? "testHistoryPage" : "testSetupPage") + `
     <section class="title">
-      <h1>모의고사 채점 결과</h1>
-      <p>총 풀이 시간: ${spentMin}분 ${spentSec}초 · ${currentUser ? `[${esc(currentUser)}] 기록 반영됨` : '게스트 모드'}</p>
+      <h1>${res.fromHistory ? '지난 테스트 결과' : '모의고사 채점 결과'}</h1>
+      <p>${res.fromHistory ? `${esc(fmtDate(res.at))} 응시 · ` : ''}총 풀이 시간: ${spentMin}분 ${spentSec}초${res.fromHistory ? '' : ` · ${currentUser ? `[${esc(currentUser)}] 기록 반영됨 · 이력 저장됨` : '게스트 모드 · 이 기기에 이력 저장됨'}`}</p>
+      ${res.missing ? `<p class="meta">삭제되었거나 이 과목에 없는 문제 ${res.missing}개는 표시하지 않았어요.</p>` : ''}
     </section>
 
     <section class="section">
@@ -933,6 +939,7 @@ function testResultPage(){
       <div id="testResultList">${renderTestResultItems()}</div>
 
       <button class="primary full" style="margin-top:24px;padding:16px" onclick="go('testSetupPage')">다른 모의고사 응시하기</button>
+      <button class="secondary full" style="margin-top:10px;padding:14px" onclick="go('testHistoryPage')">테스트 이력 보기</button>
     </section>
     ${bottom()}
   `;
@@ -1655,6 +1662,91 @@ function finishTestExam(){
   S.testResultView = "all"; S.testResOpen = {};
   S.testResultSort = "order";
   S.screen = "testResultPage";
+  saveTestHistory(S.testResultData);
+  render();
+}
+
+// ===== 실전 테스트 이력 =====
+function histLocalKey(){ return 'law_quiz_testhist_' + SUBJ; }
+function histLocalLoad(){ try { return JSON.parse(localStorage.getItem(histLocalKey()) || '[]'); } catch(e){ return []; } }
+function histLocalSave(arr){ try { localStorage.setItem(histLocalKey(), JSON.stringify(arr.slice(0, 100))); } catch(e){} }
+function saveTestHistory(res){
+  if(!res || !res.items || !res.items.length) return;
+  let summary = { type: S.testType, total: res.total, correct: res.correctCount, wrong: res.wrongCount, unanswered: res.unansweredCount || 0,
+    confused: res.confusedCount || 0, score: res.score, spent: res.totalSpentSec, minutes: S.testMinutes, code: S.testCodeUsed || '' };
+  let items = res.items.map(it=>({ id: it.q.id, a: it.userAns, c: it.isCorr ? 1 : 0, u: it.unanswered ? 1 : 0, f: it.confused ? 1 : 0, s: it.spent }));
+  S.testHist = null;
+  if(currentUser){
+    api('/api/testhistory', { method: 'POST', body: JSON.stringify({ subj: SUBJ, summary, items }) }).catch(e=>console.warn(e));
+  } else {
+    let arr = histLocalLoad();
+    arr.unshift(Object.assign({ id: 'L' + Date.now(), at: new Date().toISOString(), items }, summary));
+    histLocalSave(arr);
+  }
+}
+function loadTestHistory(){
+  let subj = SUBJ;
+  let user = currentUser;
+  S.testHist = { subj, user, loading: true, items: [] };
+  if(!currentUser){
+    S.testHist = { subj, user, loading: false, items: histLocalLoad() };
+    return;
+  }
+  api('/api/testhistory?subj=' + encodeURIComponent(subj)).then(d=>{
+    if(S.testHist && S.testHist.subj === subj){ S.testHist = { subj, user, loading: false, items: d.items || [] }; if(S.screen === 'testHistoryPage') render(); }
+  }).catch(e=>{ S.testHist = { subj, user, loading: false, items: [], error: e.message }; if(S.screen === 'testHistoryPage') render(); });
+}
+function fmtSec(t){ t = t || 0; return Math.floor(t/60) + '분 ' + (t%60) + '초'; }
+function testHistoryPage(){
+  if(!SUBJ) return noSubjPage("테스트 이력", "testHistoryPage");
+  if(!S.testHist || S.testHist.subj !== SUBJ || S.testHist.user !== currentUser) loadTestHistory();
+  let h = S.testHist;
+  let rows = h.loading ? `<div class="empty" style="padding:30px 10px">불러오는 중…</div>` :
+    h.error ? `<div class="notice">이력을 불러오지 못했어요: ${esc(h.error)}</div>` :
+    !h.items.length ? `<div class="empty" style="padding:30px 10px">아직 저장된 테스트 기록이 없습니다.<br>테스트를 끝까지 풀면 결과가 여기에 쌓여요.</div>` :
+    h.items.map(x=>`<div class="histRow" onclick="openTestHistory('${esc(String(x.id))}')">
+        <div class="histMain">
+          <b>${esc(fmtDate(x.at))}</b>
+          <span class="meta">${x.type==='mcq'?'5지선다':'OX'} · ${x.total}문제 · ${fmtSec(x.spent)}${x.code?` · 코드 ${esc(x.code)}`:''}</span>
+          <span class="meta">정답 ${x.correct} · 오답 ${x.wrong}${x.unanswered?` · 안 품 ${x.unanswered}`:''}${x.confused?` · 헷갈림 ${x.confused}`:''}</span>
+        </div>
+        <b class="histScore">${x.score}점</b>
+        <button class="histDel" aria-label="삭제" onclick="event.stopPropagation();deleteTestHistory('${esc(String(x.id))}')">✕</button>
+      </div>`).join('');
+  return topBar("테스트 이력", "testSetupPage") + `
+    <section class="title">
+      <h1>테스트 이력</h1>
+      <p>${esc(subjName(SUBJ))} · ${currentUser ? `[${esc(currentUser)}] 계정에 저장` : '게스트 모드(이 기기에만 저장)'} · 눌러서 결과 다시 보기</p>
+    </section>
+    <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testHistoryPage')}</div></section>
+    <section class="section">${rows}</section>
+    ${bottom()}`;
+}
+async function openTestHistory(id){
+  let rec = null;
+  try {
+    if(String(id).startsWith('L')) rec = histLocalLoad().find(x=>String(x.id)===String(id));
+    else rec = await api('/api/testhistory/' + encodeURIComponent(id));
+  } catch(e){ alert('기록을 불러오지 못했어요: ' + e.message); return; }
+  if(!rec){ alert('기록을 찾을 수 없습니다.'); return; }
+  let byId = new Map(bank.map(q=>[q.id, q]));
+  let items = [], missing = 0;
+  (rec.items||[]).forEach((x, i)=>{
+    let q = byId.get(x.id);
+    if(!q){ missing++; return; }
+    items.push({ q, idx: i + 1, userAns: x.a || [], isCorr: !!x.c, unanswered: !!x.u, confused: !!x.f, spent: x.s || 0 });
+  });
+  S.testResultData = { total: rec.total, items, correctCount: rec.correct, wrongCount: rec.wrong, unansweredCount: rec.unanswered || 0,
+    confusedCount: rec.confused || 0, totalSpentSec: rec.spent || 0, score: rec.score, fromHistory: true, at: rec.at, missing };
+  S.testResultView = "all"; S.testResOpen = {}; S.testResultSort = "order";
+  S.screen = "testResultPage";
+  render(); window.scrollTo(0,0);
+}
+async function deleteTestHistory(id){
+  if(!confirm('이 테스트 기록을 삭제할까요?')) return;
+  if(String(id).startsWith('L')) histLocalSave(histLocalLoad().filter(x=>String(x.id)!==String(id)));
+  else { try { await api('/api/testhistory/' + encodeURIComponent(id), { method: 'DELETE' }); } catch(e){ alert(e.message); return; } }
+  if(S.testHist) S.testHist.items = S.testHist.items.filter(x=>String(x.id)!==String(id));
   render();
 }
 
@@ -2617,6 +2709,7 @@ function testSetupPage(){
     <section class="title">
       <h1>실전 테스트</h1>
       <p>선택한 범위에서 무작위로 출제됩니다. 정답·해설 없이 끝까지 푼 뒤 한꺼번에 채점합니다.</p>
+      <button class="secondary" style="margin-top:10px;padding:10px 14px" onclick="go('testHistoryPage')">지난 테스트 이력 보기</button>
     </section>
     <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testSetupPage')}</div></section>
     <section class="section">
@@ -2703,7 +2796,7 @@ function topBar(t, b="home"){
 }
 function bottom(){
   let tabs = [["subjectPage","home","홈"],["testSetupPage","test","테스트"],["bankPage","bank","문제은행"],["wrongPage","wrong","오답"],["finalPage","flag","막판"],["bookmarkPage","star","별표"],["settingsPage","gear","설정"]];
-  return `<nav class="bottom">${tabs.map(([sc,ic,label])=>`<button class="${(S.screen===sc||(sc==='subjectPage'&&S.screen==='home')||(S.screen==='wrongListPage'&&sc===(POOL[S.poolKind]||POOL.wrong).page))?'on':''}" onclick="go('${sc}')" aria-label="${label}">${ICON[ic]}<small>${label}</small></button>`).join('')}</nav>`;
+  return `<nav class="bottom">${tabs.map(([sc,ic,label])=>`<button class="${(S.screen===sc||(sc==='subjectPage'&&S.screen==='home')||(sc==='testSetupPage'&&(S.screen==='testHistoryPage'||S.screen==='testResultPage'))||(S.screen==='wrongListPage'&&sc===(POOL[S.poolKind]||POOL.wrong).page))?'on':''}" onclick="go('${sc}')" aria-label="${label}">${ICON[ic]}<small>${label}</small></button>`).join('')}</nav>`;
 }
 
 // ===== v6: 관리자 모드 · 풀이 설정 한 줄 =====
@@ -3051,7 +3144,7 @@ function adminPage(){
 function render(){
   if(!SUBJ && !["subjectPage","settingsPage","adminPage","bankPage","testSetupPage","wrongPage","finalPage","wrongListPage","bookmarkPage"].includes(S.screen)) S.screen = "subjectPage";
   if(S.screen === "bankPage" && !bankAllOn){ applyBankAll(); loadAllSubjects(); }
-  let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,finalPage,wrongListPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,settingsPage,adminPage}[S.screen]||home;
+  let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,finalPage,wrongListPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,testHistoryPage,settingsPage,adminPage}[S.screen]||home;
   document.getElementById("app").innerHTML='<div class="app">'+fn()+'</div>';
 }
 function clearLogin(){

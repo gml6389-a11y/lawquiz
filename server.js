@@ -86,6 +86,9 @@ async function initDb() {
   await q(`ALTER TABLE questions ADD COLUMN IF NOT EXISTS app TEXT DEFAULT 'sangbeop2026'`);
   await q(`CREATE INDEX IF NOT EXISTS questions_app_idx ON questions (app)`);
   await q(`CREATE TABLE IF NOT EXISTS user_daily_subj (username TEXT, day TEXT, subj TEXT, attempts INTEGER DEFAULT 0, correct INTEGER DEFAULT 0, PRIMARY KEY (username, day, subj))`);
+  // 실전 테스트 결과 이력(계정별)
+  await q(`CREATE TABLE IF NOT EXISTS user_test_history (id SERIAL PRIMARY KEY, username TEXT, subj TEXT, created_at TEXT, summary TEXT, data TEXT)`);
+  await q(`CREATE INDEX IF NOT EXISTS user_test_history_idx ON user_test_history (username, subj)`);
   console.log('Postgres 연결 및 테이블 준비 완료');
 }
 
@@ -644,6 +647,32 @@ app.post('/api/mastered', requireAuth, wrap(async (req, res) => {
   res.json({ success: true });
 }));
 
+// 6-3. 실전 테스트 이력
+app.get('/api/testhistory', requireAuth, wrap(async (req, res) => {
+  const subj = String(req.query.subj || '');
+  const r = await q(`SELECT id, created_at, summary FROM user_test_history WHERE username = $1 AND subj = $2 ORDER BY id DESC LIMIT 300`, [req.user, subj]);
+  res.json({ items: r.rows.map(x => Object.assign({ id: x.id, at: x.created_at }, JSON.parse(x.summary || '{}'))) });
+}));
+app.get('/api/testhistory/:id', requireAuth, wrap(async (req, res) => {
+  const r = await q(`SELECT id, created_at, summary, data FROM user_test_history WHERE username = $1 AND id = $2`, [req.user, parseInt(req.params.id, 10) || 0]);
+  if (!r.rows.length) return res.status(404).json({ error: '없는 기록입니다.' });
+  const x = r.rows[0];
+  res.json(Object.assign({ id: x.id, at: x.created_at }, JSON.parse(x.summary || '{}'), { items: JSON.parse(x.data || '[]') }));
+}));
+app.post('/api/testhistory', requireAuth, wrap(async (req, res) => {
+  const b = req.body || {};
+  const subj = String(b.subj || '');
+  const items = Array.isArray(b.items) ? b.items.slice(0, 2000) : [];
+  const summary = b.summary && typeof b.summary === 'object' ? b.summary : {};
+  const r = await q(`INSERT INTO user_test_history (username, subj, created_at, summary, data) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [req.user, subj, new Date().toISOString(), JSON.stringify(summary), JSON.stringify(items)]);
+  res.json({ success: true, id: r.rows[0].id });
+}));
+app.delete('/api/testhistory/:id', requireAuth, wrap(async (req, res) => {
+  await q(`DELETE FROM user_test_history WHERE username = $1 AND id = $2`, [req.user, parseInt(req.params.id, 10) || 0]);
+  res.json({ success: true });
+}));
+
 // 7. 메모 저장
 app.post('/api/note', requireAuth, wrap(async (req, res) => {
   const { id, note } = req.body || {};
@@ -725,7 +754,7 @@ app.post('/api/admin/reset-password', requireAdmin, wrap(async (req, res) => {
 app.post('/api/admin/delete-user', requireAdmin, wrap(async (req, res) => {
   const name = String((req.body || {}).username || '');
   if (name === ADMIN_NAME) return res.status(400).json({ error: '관리자 계정은 삭제할 수 없습니다.' });
-  for (const t of ['user_stats', 'user_bookmarks', 'user_finalcheck', 'user_mastered', 'user_daily', 'user_daily_subj', 'user_settings', 'sessions']) {
+  for (const t of ['user_stats', 'user_bookmarks', 'user_finalcheck', 'user_mastered', 'user_daily', 'user_daily_subj', 'user_settings', 'user_test_history', 'sessions']) {
     await q(`DELETE FROM ${t} WHERE username = $1`, [name]);
   }
   const r = await q(`DELETE FROM users WHERE username = $1`, [name]);
