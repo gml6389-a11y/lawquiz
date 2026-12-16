@@ -224,6 +224,13 @@ body{background:var(--paper);color:var(--ink);font-family:"Pretendard Variable",
 .elimBar .ej{border:1px solid var(--line);background:#fff;border-radius:8px;min-width:30px;height:30px;font-size:14px;font-weight:700;cursor:pointer;padding:0 6px}
 .elimBar .ej.onO{background:#e7f3ec;border-color:#2e7d4f;color:#1f6b3f}
 .elimBar .ej.onX{background:#fdecec;border-color:#d63031;color:#c0392b}
+.elimBar .ej.onT{background:#fff6e0;border-color:#d39b00;color:#a86f00}
+.judgeLine{margin:8px 0 2px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.judgeLine .jg{border:1px solid var(--line);border-radius:8px;padding:3px 8px;font-size:13px;background:#fff}
+.judgeLine .jg.ok{border-color:#2e7d4f;background:#e7f3ec;color:#1f6b3f}
+.judgeLine .jg.ng{border-color:#d63031;background:#fdecec;color:#c0392b}
+.judgeLine .jg.tri{border-color:#d39b00;background:#fff6e0;color:#a86f00}
+.judgeLine .jg.none{color:#999}
 .elimBar .ejr{margin-left:auto;border:0;background:none;color:#8a919c;font-size:12px;text-decoration:underline;cursor:pointer}
 .oxBtn{display:flex;align-items:center;justify-content:center;padding:22px 10px;color:var(--ink)}
 .oxBtn svg{width:40px;height:40px}
@@ -1513,6 +1520,7 @@ function elimState(id){ S.elim=S.elim||{}; return S.elim[id]||(S.elim[id]={j:{},
 function elimAuto(q,i){
   let info=elimInfo(q), J=elimState(q.id).j;
   for(let L in J){
+    if(J[L]==='T') continue;
     if(info.kind==='combo'){ let v=info.maps[i][L]; if(v && v!==J[L]) return true; }
     else if(info.kind==='list'){ let want = info.neg ? J[L]==='X' : J[L]==='O'; let has=info.sets[i].has(L); if(want!==has) return true; }
   }
@@ -1527,7 +1535,7 @@ function elimBarHtml(q, locked){
   let info=elimInfo(q); if(locked || (info.kind!=='combo' && info.kind!=='list')) return '';
   let J=elimState(q.id).j, id=esc(q.id);
   return `<div class="elimBar"><span>지문 판단${info.kind==='list'&&info.neg?' <small>(옳지 않은 것 고르기)</small>':''}</span>
-    ${info.labels.map(L=>`<span class="ejg"><span class="ejl">${L}</span><button class="ej ${J[L]==='O'?'onO':''}" onclick="elimJudge('${id}','${L}','O')">○</button><button class="ej ${J[L]==='X'?'onX':''}" onclick="elimJudge('${id}','${L}','X')">×</button></span>`).join('')}
+    ${info.labels.map(L=>`<span class="ejg"><span class="ejl">${L}</span><button class="ej ${J[L]==='O'?'onO':''}" onclick="elimJudge('${id}','${L}','O')">○</button><button class="ej ${J[L]==='X'?'onX':''}" onclick="elimJudge('${id}','${L}','X')">×</button><button class="ej ${J[L]==='T'?'onT':''}" onclick="elimJudge('${id}','${L}','T')">△</button></span>`).join('')}
     <button class="ejr" onclick="elimReset('${id}')">초기화</button></div>`;
 }
 function strikeBtnHtml(q,i,locked){ if(locked) return ''; let st=isStruck(q,i); return `<button class="strikeBtn ${st?'on':''}" onclick="elimToggle('${esc(q.id)}',${i})" aria-label="선지 ${i+1} 지우기">${st?'복원':'지움'}</button>`; }
@@ -1652,7 +1660,8 @@ function finishTestExam(){
         api('/api/stats', { method: 'POST', body: JSON.stringify({ id: q.id, isCorrect: isCorr, subj: (q.meta && q.meta.app) || SUBJ }) }).catch(e=>console.warn(e));
       }
     }
-    return { q, idx: idx + 1, userAns, isCorr, unanswered, confused: !!(S.testConfused||{})[q.id], spent };
+    let jj = ((S.elim||{})[q.id]||{}).j || {};
+    return { q, idx: idx + 1, userAns, isCorr, unanswered, confused: !!(S.testConfused||{})[q.id], spent, judge: Object.keys(jj).length ? Object.assign({}, jj) : null };
   });
   let correctCount = items.filter(it=>it.isCorr).length;
   let unansweredCount = items.filter(it=>it.unanswered).length;
@@ -1674,7 +1683,7 @@ function saveTestHistory(res){
   if(!res || !res.items || !res.items.length) return;
   let summary = { type: S.testType, total: res.total, correct: res.correctCount, wrong: res.wrongCount, unanswered: res.unansweredCount || 0,
     confused: res.confusedCount || 0, score: res.score, spent: res.totalSpentSec, minutes: S.testMinutes, code: S.testCodeUsed || '' };
-  let items = res.items.map(it=>({ id: it.q.id, a: it.userAns, c: it.isCorr ? 1 : 0, u: it.unanswered ? 1 : 0, f: it.confused ? 1 : 0, s: it.spent }));
+  let items = res.items.map(it=>{ let o = { id: it.q.id, a: it.userAns, c: it.isCorr ? 1 : 0, u: it.unanswered ? 1 : 0, f: it.confused ? 1 : 0, s: it.spent }; if(it.judge) o.j = it.judge; return o; });
   S.testHist = null;
   if(currentUser){
     api('/api/testhistory', { method: 'POST', body: JSON.stringify({ subj: SUBJ, summary, items }) }).catch(e=>console.warn(e));
@@ -1720,8 +1729,6 @@ function testHistoryPage(){
     </section>
     <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testHistoryPage')}</div></section>
     <section class="section">${rows}
-      ${currentUser ? `<button class="secondary full" style="margin-top:14px;padding:12px" onclick="recoverTestHistory()">이력 기능 전에 푼 직전 테스트 복원</button>
-      <p class="meta" style="margin:6px 2px 0">테스트 종료 때 한꺼번에 채점된 기록을 찾아 정답/오답만 복원해요. 내가 고른 답·시간·안 푼 문제는 남아 있지 않아요.</p>` : ''}
     </section>
     ${bottom()}`;
 }
@@ -1737,22 +1744,13 @@ async function openTestHistory(id){
   (rec.items||[]).forEach((x, i)=>{
     let q = byId.get(x.id);
     if(!q){ missing++; return; }
-    items.push({ q, idx: i + 1, userAns: x.a || [], isCorr: !!x.c, unanswered: !!x.u, confused: !!x.f, spent: x.s || 0, recovered: !!x.r });
+    items.push({ q, idx: i + 1, userAns: x.a || [], isCorr: !!x.c, unanswered: !!x.u, confused: !!x.f, spent: x.s || 0, recovered: !!x.r, judge: x.j || null });
   });
   S.testResultData = { total: rec.total, items, correctCount: rec.correct, wrongCount: rec.wrong, unansweredCount: rec.unanswered || 0,
     confusedCount: rec.confused || 0, totalSpentSec: rec.spent || 0, score: rec.score, fromHistory: true, at: rec.at, missing };
   S.testResultView = "all"; S.testResOpen = {}; S.testResultSort = "order";
   S.screen = "testResultPage";
   render(); window.scrollTo(0,0);
-}
-async function recoverTestHistory(){
-  if(!confirm('가장 최근에 한꺼번에 채점된 테스트를 찾아 이력으로 저장할까요?')) return;
-  try {
-    let d = await api('/api/testhistory/recover', { method: 'POST', body: '{}' });
-    alert(`${fmtDate(d.at)} 테스트 ${d.total}문제(정답 ${d.correct})를 복원했어요.` + (d.subj !== SUBJ ? `\n과목: ${subjName(d.subj)}` : ''));
-    S.testHist = null;
-    if(d.subj !== SUBJ) await chooseSubject(d.subj, 'testHistoryPage'); else render();
-  } catch(e){ alert(e.message); }
 }
 async function deleteTestHistory(id){
   if(!confirm('이 테스트 기록을 삭제할까요?')) return;
@@ -1762,6 +1760,34 @@ async function deleteTestHistory(id){
   render();
 }
 
+function judgeTruth(q){
+  let info = elimInfo(q); if(info.kind!=='combo' && info.kind!=='list') return null;
+  let t = parseAnswerTokens(q.answer); if(t.length !== 1) return null;
+  let i = parseInt(t[0],10) - 1, T = {};
+  if(info.kind==='combo'){ if(!info.maps[i]) return null; info.labels.forEach(L=>{ if(info.maps[i][L]) T[L] = info.maps[i][L]; }); }
+  else { if(!info.sets[i]) return null; info.labels.forEach(L=>{ let inSet = info.sets[i].has(L); T[L] = (inSet !== !!info.neg) ? 'O' : 'X'; }); }
+  return T;
+}
+function judgeLineHtml(it){
+  let q = it.q, info = elimInfo(q);
+  if(info.kind!=='combo' && info.kind!=='list') return '';
+  let J = it.judge || {}, T = judgeTruth(q) || {};
+  if(!Object.keys(J).length) return it.recovered ? '' : `<div class="judgeLine"><b>지문 판단:</b> <span class="meta">표시 안 함</span></div>`;
+  let sym = v => v==='O'?'○':v==='X'?'×':'△';
+  return `<div class="judgeLine"><b>지문 판단:</b> ${info.labels.map(L=>{
+    let v = J[L], t = T[L];
+    if(!v) return `<span class="jg none">${L} 미표시${t?` (정답 ${sym(t)})`:''}</span>`;
+    if(v==='T') return `<span class="jg tri">${L} △${t?` (정답 ${sym(t)})`:''}</span>`;
+    if(!t) return `<span class="jg">${L} ${sym(v)}</span>`;
+    return v===t ? `<span class="jg ok">${L} ${sym(v)} 맞음</span>` : `<span class="jg ng">${L} ${sym(v)} 틀림 (정답 ${sym(t)})</span>`;
+  }).join('')}</div>`;
+}
+function judgeBadge(it){
+  if(!it.judge) return '';
+  let T = judgeTruth(it.q) || {}, wrong = 0, tri = 0;
+  for(let L in it.judge){ if(it.judge[L]==='T') tri++; else if(T[L] && T[L]!==it.judge[L]) wrong++; }
+  return (wrong?`<span class="badge red">판단오류 ${wrong}</span>`:'') + (tri?`<span class="badge warn">△${tri}</span>`:'');
+}
 function renderTestResultItems(){
   let res = S.testResultData;
   let list = res.items.filter(it =>
@@ -1790,7 +1816,7 @@ function renderTestResultItems(){
       <summary>
         <span class="num">${it.idx}번</span>
         <span class="badge ${it.isCorr?'good':(it.unanswered?'gray':'red')}">${it.isCorr?'정답':(it.unanswered?'안 품':'오답')}</span>
-        ${it.confused?'<span class="badge warn">헷갈림</span>':''}
+        ${it.confused?'<span class="badge warn">헷갈림</span>':''}${judgeBadge(it)}
         <span class="txt">${qTextHtml(q)}</span>
         <span class="resTools" onclick="event.preventDefault();event.stopPropagation()">${masteredBtn(q.id)}${finalBtn(q.id)}<button class="starBtn ${bk?'on':''}" onclick="toggleBook('${esc(q.id)}')" aria-label="별표">${bk?'★':'☆'}</button></span>
         <span class="sec">${it.spent}초</span>
@@ -1799,6 +1825,7 @@ function renderTestResultItems(){
       <div class="resBody">
         <p style="margin:10px 0 6px;white-space:pre-wrap">${qTextHtml(q)}</p>
         ${choicesHtml}
+        ${judgeLineHtml(it)}
         <p style="margin:8px 0 2px;color:${it.isCorr?'#245c35':'#c02b2b'}"><b>내 답:</b> ${it.recovered ? '(복원된 기록이라 선택한 답은 없음)' : esc(it.userAns.join(', ') || '미선택')}</p>
         <p style="margin:0;color:#173d2a"><b>정답:</b> ${esc(ansLabel(q))}</p>
         <div class="explain" style="margin-top:8px;padding-top:8px"><b>해설</b>${explainBlock(q)}${editorLine(q)}${srcLine(q)}</div>

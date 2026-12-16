@@ -668,37 +668,6 @@ app.post('/api/testhistory', requireAuth, wrap(async (req, res) => {
     [req.user, subj, new Date().toISOString(), JSON.stringify(summary), JSON.stringify(items)]);
   res.json({ success: true, id: r.rows[0].id });
 }));
-// 기능 도입 전에 푼 직전 테스트 복원: 테스트 종료 때 한꺼번에 기록된 풀이(같은 시각대 묶음)를 찾아 이력으로 저장
-app.post('/api/testhistory/recover', requireAuth, wrap(async (req, res) => {
-  const r = await q(`SELECT s.question_id, s.last, s.streak, qq.app, qq.type FROM user_stats s JOIN questions qq ON qq.id = s.question_id
-    WHERE s.username = $1 AND s.last IS NOT NULL AND s.last <> '' ORDER BY s.last DESC LIMIT 5000`, [req.user]);
-  const rows = r.rows.map(x => Object.assign(x, { t: Date.parse(x.last) })).filter(x => !isNaN(x.t));
-  let found = null, i = 0;
-  while (i < rows.length) {
-    let j = i;
-    while (j + 1 < rows.length && rows[j].t - rows[j + 1].t <= 4000) j++;
-    const cl = rows.slice(i, j + 1);
-    // 묶음 안에서 가장 많은 과목·유형만 사용(짝 문제 중복 제거)
-    const cnt = {};
-    cl.forEach(x => { const k = x.app + '|' + x.type; cnt[k] = (cnt[k] || 0) + 1; });
-    const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
-    if (best && best[1] >= 10) {
-      const [app, type] = best[0].split('|');
-      found = { app, type, rows: cl.filter(x => x.app === app && x.type === type).reverse() };
-      break;
-    }
-    i = j + 1;
-  }
-  if (!found) return res.status(404).json({ error: '한꺼번에 채점된 테스트 기록(10문제 이상)을 찾지 못했어요.' });
-  const items = found.rows.map(x => ({ id: x.question_id, a: [], c: Number(x.streak) > 0 ? 1 : 0, u: 0, f: 0, s: 0, r: 1 }));
-  const correct = items.filter(x => x.c).length;
-  const summary = { type: found.type === 'ox' ? 'ox' : 'mcq', total: items.length, correct, wrong: items.length - correct, unanswered: 0, confused: 0,
-    score: Math.round(correct / items.length * 100), spent: 0, minutes: 0, code: '', recovered: true };
-  const at = found.rows[found.rows.length - 1].last;
-  const ins = await q(`INSERT INTO user_test_history (username, subj, created_at, summary, data) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-    [req.user, found.app, at, JSON.stringify(summary), JSON.stringify(items)]);
-  res.json({ success: true, id: ins.rows[0].id, subj: found.app, total: items.length, correct, at });
-}));
 app.delete('/api/testhistory/:id', requireAuth, wrap(async (req, res) => {
   await q(`DELETE FROM user_test_history WHERE username = $1 AND id = $2`, [req.user, parseInt(req.params.id, 10) || 0]);
   res.json({ success: true });
