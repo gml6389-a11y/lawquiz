@@ -2819,6 +2819,7 @@ function startTestExam(){
   let ordered = code ? seededShuffle([...list].sort((a,b)=>String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0), code+'|'+SUBJ+'|'+S.testType) : shuffleArray(list);
   S.testCodeUsed = code;
   let fixed = mockFixed();
+  if(fixed) ordered = [...list].sort((a,b)=> ((a.meta||{}).examOrder||0) - ((b.meta||{}).examOrder||0) || (parseInt((a.meta||{}).qno,10)||0) - (parseInt((b.meta||{}).qno,10)||0));
   S.testRunMinutes = fixed ? fixed.minutes : S.testMinutes;
   S.elim = {}; S.testQueue = fixed ? ordered : ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
   S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {}; S.testConfused = {};
