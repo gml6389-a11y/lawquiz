@@ -354,6 +354,10 @@ details{border-color:var(--line)}
 .histMain{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
 .histScore{font-size:20px;color:#173d2a;white-space:nowrap}
 .histDel{border:none;background:none;color:#999;font-size:16px;padding:6px;cursor:pointer}
+.retryRow{display:flex;align-items:center;gap:12px;margin-top:24px;flex-wrap:wrap}
+.retryRow .primary{flex:1;min-width:180px;padding:16px}
+.retryChk{display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;white-space:nowrap}
+.retryChk input{width:18px;height:18px}
 </style>
 </head>
 <body><div id="app"></div>
@@ -945,7 +949,11 @@ function testResultPage(){
       </div>
       <div id="testResultList">${renderTestResultItems()}</div>
 
-      <button class="primary full" style="margin-top:24px;padding:16px" onclick="go('testSetupPage')">다른 모의고사 응시하기</button>
+      <div class="retryRow">
+        <button id="retryWrongBtn" class="primary" onclick="retryTestWrong()">${retryLabel()}</button>
+        <label class="retryChk"><input type="checkbox" ${S.retryConfused?'checked':''} onchange="S.retryConfused=this.checked;document.getElementById('retryWrongBtn').innerText=retryLabel()"> 헷갈림 문제 같이 풀기</label>
+      </div>
+      <button class="secondary full" style="margin-top:10px;padding:16px" onclick="go('testSetupPage')">다른 모의고사 응시하기</button>
       <button class="secondary full" style="margin-top:10px;padding:14px" onclick="go('testHistoryPage')">테스트 이력 보기</button>
     </section>
     ${bottom()}
@@ -1787,6 +1795,16 @@ function judgeBadge(it){
   let T = judgeTruth(it.q) || {}, wrong = 0, tri = 0;
   for(let L in it.judge){ if(it.judge[L]==='T') tri++; else if(T[L] && T[L]!==it.judge[L]) wrong++; }
   return (wrong?`<span class="badge red">판단오류 ${wrong}</span>`:'') + (tri?`<span class="badge warn">△${tri}</span>`:'');
+}
+function retryTestList(){
+  let res = S.testResultData; if(!res || !res.items) return [];
+  return res.items.filter(it => (!it.isCorr && !it.unanswered) || (S.retryConfused && it.confused)).sort((a,b)=>a.idx-b.idx).map(it=>it.q);
+}
+function retryLabel(){ return `${S.retryConfused ? '오답+헷갈림' : '오답'} 다시 풀기 (${retryTestList().length})`; }
+function retryTestWrong(){
+  let list = retryTestList();
+  if(!list.length){ alert(S.retryConfused ? '틀리거나 헷갈림 표시한 문제가 없습니다.' : '틀린 문제가 없습니다.'); return; }
+  startListQuiz(list, `테스트 ${S.retryConfused ? '오답+헷갈림' : '오답'} 다시 풀기`, 'testResultPage');
 }
 function renderTestResultItems(){
   let res = S.testResultData;
