@@ -924,6 +924,10 @@ function testResultPage(){
     </section>
 
     <section class="section">
+      <div class="retryRow" style="margin:0 0 16px">
+        <button id="retryWrongBtn" class="primary" onclick="retryTestWrong()">${retryLabel()}</button>
+        <label class="retryChk"><input type="checkbox" ${S.retryConfused?'checked':''} onchange="S.retryConfused=this.checked;document.getElementById('retryWrongBtn').innerText=retryLabel()"> 헷갈림 문제 같이 풀기</label>
+      </div>
       <div class="stats">
         <div class="stat"><b style="color:#173d2a">${res.score}점</b><span>최종 득점</span></div>
         <div class="stat"><b style="color:#245c35">${res.correctCount}개</b><span>정답 문항</span></div>
@@ -949,11 +953,7 @@ function testResultPage(){
       </div>
       <div id="testResultList">${renderTestResultItems()}</div>
 
-      <div class="retryRow">
-        <button id="retryWrongBtn" class="primary" onclick="retryTestWrong()">${retryLabel()}</button>
-        <label class="retryChk"><input type="checkbox" ${S.retryConfused?'checked':''} onchange="S.retryConfused=this.checked;document.getElementById('retryWrongBtn').innerText=retryLabel()"> 헷갈림 문제 같이 풀기</label>
-      </div>
-      <button class="secondary full" style="margin-top:10px;padding:16px" onclick="go('testSetupPage')">다른 모의고사 응시하기</button>
+      <button class="secondary full" style="margin-top:24px;padding:16px" onclick="go('testSetupPage')">다른 모의고사 응시하기</button>
       <button class="secondary full" style="margin-top:10px;padding:14px" onclick="go('testHistoryPage')">테스트 이력 보기</button>
     </section>
     ${bottom()}
