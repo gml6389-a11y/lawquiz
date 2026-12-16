@@ -1666,7 +1666,7 @@ function finishTestExam(){
   let correctCount = items.filter(it=>it.isCorr).length;
   let unansweredCount = items.filter(it=>it.unanswered).length;
   let confusedCount = items.filter(it=>it.confused).length;
-  let totalSpentSec = (S.testMinutes * 60) - Math.max(0, S.testTimeLeft);
+  let totalSpentSec = ((S.testRunMinutes || S.testMinutes) * 60) - Math.max(0, S.testTimeLeft);
   S.testResultData = { total: items.length, items, correctCount, wrongCount: items.length - correctCount - unansweredCount, unansweredCount, confusedCount, totalSpentSec, score: Math.round((correctCount / items.length) * 100) };
   S.testResultView = "all"; S.testResOpen = {};
   S.testResultSort = "order";
@@ -1682,7 +1682,7 @@ function histLocalSave(arr){ try { localStorage.setItem(histLocalKey(), JSON.str
 function saveTestHistory(res){
   if(!res || !res.items || !res.items.length) return;
   let summary = { type: S.testType, total: res.total, correct: res.correctCount, wrong: res.wrongCount, unanswered: res.unansweredCount || 0,
-    confused: res.confusedCount || 0, score: res.score, spent: res.totalSpentSec, minutes: S.testMinutes, code: S.testCodeUsed || '' };
+    confused: res.confusedCount || 0, score: res.score, spent: res.totalSpentSec, minutes: S.testRunMinutes || S.testMinutes, code: S.testCodeUsed || '' };
   let items = res.items.map(it=>{ let o = { id: it.q.id, a: it.userAns, c: it.isCorr ? 1 : 0, u: it.unanswered ? 1 : 0, f: it.confused ? 1 : 0, s: it.spent }; if(it.judge) o.j = it.judge; return o; });
   S.testHist = null;
   if(currentUser){
@@ -1954,7 +1954,7 @@ function renderExamPicker(target, qtype){
       <button class="badge btn ${allOn?'blue':''}" onclick="toggleExamGroup('${target}','all','${qtype}')">${allOn?'✓ 모든 회차 해제':'모든 회차 선택'}</button>
     </div>
     ${group("변시", "변호사시험 기출", "UNION 기출편")}
-    ${group("모의", "법전협 모의시험", "민사법 상법 문항")}`;
+    ${group("모의", "법전협 모의시험", SUBJ==='mock2026' ? 'UNION 기출문제집' : '민사법 상법 문항')}`;
 }
 function solvedCount(list){ return list.filter(q => st(q.id).attempts > 0).length; }
 
@@ -2736,8 +2736,18 @@ function startCustomQuiz(){
 }
 
 // ---------- 테스트: 항상 랜덤 ----------
+// 2026 모의 5지선다: 전체 범위 없음, 회차별은 전체 문항·실제 시험시간(공법·형사법 70분, 민사법 120분)
+function mockMcqMode(){ return SUBJ === 'mock2026' && S.testType === 'mcq'; }
+function mockFixed(){
+  if(!mockMcqMode() || S.testScope !== 'exam') return null;
+  let tags = (S.testSel && S.testSel.exams) || [];
+  let minutes = tags.reduce((m, t)=> m + (/민사법/.test(t) ? 120 : 70), 0);
+  return { minutes };
+}
 function testSetupPage(){
   if(!SUBJ) return noSubjPage("실전 테스트", "testSetupPage");
+  if(mockMcqMode() && S.testScope === 'all') S.testScope = 'exam';
+  let fixed = mockFixed();
   let cnt = testList().length;
   let steps = countSteps(cnt);
   let want = S.testLimit || 20, val = steps.length ? steps.reduce((b,v)=>v<=want?v:b, steps[0]) : 0;
@@ -2759,9 +2769,9 @@ function testSetupPage(){
       </div>` : ''}
       <div style="margin-top:20px"><b>2. 출제 범위</b> <small class="meta">(여러 개 선택 가능 · 다시 누르면 해제)</small></div>
       <div class="segmentedControl">
-        <button class="${S.testScope==='all'?'active':''}" onclick="S.testScope='all';render()">전체</button>
+        ${mockMcqMode() ? '' : `<button class="${S.testScope==='all'?'active':''}" onclick="S.testScope='all';render()">전체</button>`}
         ${hasExams() ? `<button class="${S.testScope==='exam'?'active':''}" onclick="S.testScope='exam';render()">회차별</button>` : ''}
-        <button class="${S.testScope==='unit'?'active':''}" onclick="S.testScope='unit';render()">단원별</button>
+        <button class="${S.testScope==='unit'?'active':''}" onclick="S.testScope='unit';render()">${mockMcqMode() ? '과목별' : '단원별'}</button>
       </div>
       <div style="margin-top:12px">
         ${S.testScope==='exam' ? renderExamPicker('test', S.testType) : ''}
@@ -2769,6 +2779,7 @@ function testSetupPage(){
       </div>
       <div class="notice ${cnt?'good':''}" style="margin-top:6px">선택한 범위의 문제: <b>${cnt}</b>개</div>
       ${cnt ? `
+      ${fixed ? `<div class="notice" style="margin-top:22px"><b>3. 문제 수:</b> 선택한 회차 전체 ${cnt}문제<br><b>4. 시험 시간:</b> <b style="color:#c02b2b">${fixed.minutes}분</b> <small class="meta">(공법·형사법 70분, 민사법 120분 고정)</small></div>` : `
       <div style="margin-top:22px">
         <div style="display:flex;justify-content:space-between;align-items:center">
           <b>3. 문제 수</b><b id="tcLabel" style="color:#173d2a;font-size:18px">${val}문제</b>
@@ -2786,7 +2797,7 @@ function testSetupPage(){
         <div class="rangeWrap">
           <input type="range" min="5" max="120" step="5" value="${S.testMinutes}" oninput="S.testMinutes=parseInt(this.value,10);document.getElementById('tmLabel').innerText=this.value+'분';document.getElementById('tcBtn').innerText='테스트 시작 ('+S.testLimit+'문제 / '+S.testMinutes+'분)'">
         </div>
-      </div>
+      </div>`}
       <div style="margin-top:18px">
         <b>5. 같이 풀기 코드 <small class="meta">(선택)</small></b>
         <div class="meta" style="margin:4px 0 8px">친구와 같은 범위·같은 코드로 시작하면 같은 문제가 같은 순서로 나옵니다. 문제 수가 다르면 앞쪽 문제가 겹칩니다. 코드를 넣으면 완벽이해 문제도 포함됩니다.</div>
@@ -2796,7 +2807,7 @@ function testSetupPage(){
           ${S.testCode?`<button class="secondary" style="white-space:nowrap;flex:none;padding:0 12px" onclick="S.testCode='';render()">지우기</button>`:''}
         </div>
       </div>
-      <button id="tcBtn" class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startTestExam()">테스트 시작 (${val}문제 / ${S.testMinutes}분)</button>
+      <button id="tcBtn" class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startTestExam()">테스트 시작 (${fixed ? cnt : val}문제 / ${fixed ? fixed.minutes : S.testMinutes}분)</button>
       ` : `<div class="empty" style="padding:30px 10px">출제 범위를 선택하세요.</div>`}
     </section>
     ${bottom()}`;
@@ -2807,9 +2818,11 @@ function startTestExam(){
   let code = String(S.testCode||'').trim();
   let ordered = code ? seededShuffle([...list].sort((a,b)=>String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0), code+'|'+SUBJ+'|'+S.testType) : shuffleArray(list);
   S.testCodeUsed = code;
-  S.elim = {}; S.testQueue = ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
+  let fixed = mockFixed();
+  S.testRunMinutes = fixed ? fixed.minutes : S.testMinutes;
+  S.elim = {}; S.testQueue = fixed ? ordered : ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
   S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {}; S.testConfused = {};
-  S.testTimeLeft = S.testMinutes * 60;
+  S.testTimeLeft = S.testRunMinutes * 60;
   S.testCurrentEnterTime = Date.now();
   S.testResultData = null;
   S.screen = "testPlayPage";
