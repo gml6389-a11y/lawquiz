@@ -2059,11 +2059,13 @@ function resumeIndex(allArr){
 function setupCandidates(){
   let all = selList(S.setupType, S.setupMode, S.sel);
   if(S.learnMode === "resume"){
-    let i = resumeIndex(all);
-    if(i >= all.length) i = 0;
-    return {all, list: all.slice(i), start: i};
+    // 회차식 이어 풀기: 범위 안 최소 풀이 횟수(m)인 문제만 순서대로 → 모두 풀면 다음 회차(전부)
+    if(!all.length) return {all, list: all, start: 0, round: 1};
+    let m = Math.min(...all.map(q => st(q.id).attempts || 0));
+    let list = all.filter(q => (st(q.id).attempts || 0) === m);
+    return {all, list, start: all.length - list.length, round: m + 1};
   }
-  return {all, list: all, start: 0};
+  return {all, list: all, start: 0, round: 0};
 }
 // 5개 단위 문제 수 선택값 (마지막은 전체 수)
 function countSteps(n){
@@ -2621,7 +2623,7 @@ function resumeInfo(){
   let info = null;
   if(c.all.length){
     let cnt = currentCount(c.list.length);
-    info = {label: scopeLabel(), start: c.start + 1, total: c.all.length, cnt, timer: timerLabel(S.setupTimerEnabled, S.setupTimerSeconds), fresh: c.start === 0};
+    info = {label: scopeLabel(), start: c.start + 1, total: c.all.length, cnt, timer: timerLabel(S.setupTimerEnabled, S.setupTimerSeconds), fresh: c.start === 0, round: c.round, left: c.list.length};
   }
   S.setupType=keep.type; S.setupMode=keep.mode; S.sel=keep.sel; S.learnMode=keep.lm; S.setupCount=keep.cnt; S.setupTimerEnabled=keep.te; S.setupTimerSeconds=keep.ts;
   return info;
@@ -2712,7 +2714,7 @@ function home(){
   ${ri ? `<section class="section">
     <button class="primary full" style="margin:0;padding:16px;font-size:16px" onclick="resumeLast()">이어서 풀기</button>
     <div class="meta" style="margin:8px 4px 0;line-height:1.6">
-      ${ri.setMode ? `${esc(ri.label)} · ${ri.total}문제 세트 중 ${ri.done}문제 풀이 · ${ri.start}번째 문제부터` : `${esc(ri.label)} · ${ri.fresh ? '처음 문제부터' : `${ri.start}번째 문제부터`} (전체 ${ri.total}문제)`}<br>
+      ${ri.setMode ? `${esc(ri.label)} · ${ri.total}문제 세트 중 ${ri.done}문제 풀이 · ${ri.start}번째 문제부터` : (ri.round ? `${esc(ri.label)} · ${ri.round}회차 남은 ${ri.left}문제 (전체 ${ri.total}문제)` : `${esc(ri.label)} · 처음 문제부터 (전체 ${ri.total}문제)`)}<br>
       ${ri.cnt}문제 · ${ri.timer}
     </div>
   </section>` : ''}
@@ -2894,7 +2896,7 @@ function setupPage(){
   let c = setupCandidates();
   let n = c.list.length, cnt = currentCount(n);
   let picked = isExam ? S.sel.exams.length : S.sel.leaves.length;
-  let learn = S.learnMode==='resume' ? (c.start>0 ? `${c.start+1}번째부터 이어 풀기` : '이어 풀기') : '처음부터';
+  let learn = S.learnMode==='resume' ? `이어 풀기 · ${c.round}회차 남은 문제` : '처음부터';
   let amount = cnt === n ? `전체 ${n}문제` : `${cnt}문제`;
   let timer = S.setupTimerEnabled ? `문제당 ${S.setupTimerSeconds}초` : '시간 제한 없음';
   return topBar(`${typeLabel(S.setupType)} · ${isExam?'회차별':'단원별'}`, "home")+`
@@ -2958,7 +2960,7 @@ function setupSettingsModal(){
           <button class="${S.learnMode==='resume'?'active':''}" onclick="S.learnMode='resume';render()">이어 풀기</button>
           <button class="${S.learnMode==='restart'?'active':''}" onclick="S.learnMode='restart';render()">처음부터</button>
         </div>
-        <p class="meta" style="margin:6px 2px 0">${S.learnMode==='resume' ? (c.start>0 ? `지난번에 푼 곳 다음(${c.start+1}번째 문제)부터 풉니다.` : `처음 푸는 범위이거나 끝까지 풀어서 첫 문제부터 시작합니다.`) : `선택한 범위의 첫 문제부터 다시 풉니다.`}</p>
+        <p class="meta" style="margin:6px 2px 0">${S.learnMode==='resume' ? `${c.round}회차: 이번 회차에 아직 안 푼 ${n}문제를 순서대로 풉니다(전체 ${c.all.length}문제 중 ${c.start}문제 풀이 완료). 모두 풀면 다음 회차는 처음부터 전부 나옵니다.` : `선택한 범위의 첫 문제부터 다시 풉니다.`}</p>
         <div style="margin-top:20px;display:flex;justify-content:space-between;align-items:center">
           <b>한 번에 풀 문제 수</b><b id="countLabel" style="color:var(--navy);font-size:17px">${cnt===n?`전체 ${n}문제`:cnt+'문제'}</b>
         </div>
