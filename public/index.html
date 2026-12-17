@@ -215,6 +215,11 @@ body{background:var(--paper);color:var(--ink);font-family:"Pretendard Variable",
 .choiceRow{display:flex;gap:6px;align-items:stretch}.choiceRow>.answer{flex:1;min-width:0}
 .strikeBtn{flex:none;width:46px;border:1px solid var(--line);border-radius:12px;background:#fff;color:#8a919c;font-size:12px;font-weight:700;padding:0;cursor:pointer}
 .strikeBtn.on{background:#fdecec;border-color:#e9a3a3;color:#c0392b}
+.markBtns{display:flex;flex-direction:column;gap:4px;flex:none}.markBtns .strikeBtn{flex:1}
+.strikeBtn.triBtn{font-size:15px}.strikeBtn.triBtn.on{background:#fff6e0;border-color:#d39b00;color:#a86f00}
+.cm{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:7px;font-size:12px;font-weight:700;border:1px solid}
+.cm.ok{border-color:#b9d8c4;color:#1f6b3f;background:#eef7f1}.cm.ng{border-color:#e9a3a3;color:#c0392b;background:#fdecec}.cm.tri{border-color:#e6c46a;color:#a86f00;background:#fff6e0}
+.resChoice.struckC{text-decoration:line-through;text-decoration-color:#999}
 .answer.struck{opacity:.42;position:relative;overflow:hidden}
 .answer.struck::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(135deg,transparent 0 10px,rgba(214,48,49,.55) 10px 12px)}
 .answer.struck span{text-decoration:line-through;text-decoration-color:#d63031}
@@ -1524,7 +1529,7 @@ function elimInfo(q){
   try{ Object.defineProperty(q,'_elim',{value:info,enumerable:false,configurable:true}); }catch(e){}
   return info;
 }
-function elimState(id){ S.elim=S.elim||{}; return S.elim[id]||(S.elim[id]={j:{},m:{}}); }
+function elimState(id){ S.elim=S.elim||{}; let s=S.elim[id]||(S.elim[id]={j:{},m:{},t:{}}); if(!s.t) s.t={}; return s; }
 function elimAuto(q,i){
   let info=elimInfo(q), J=elimState(q.id).j;
   for(let L in J){
@@ -1546,7 +1551,8 @@ function elimBarHtml(q, locked){
     ${info.labels.map(L=>`<span class="ejg"><span class="ejl">${L}</span><button class="ej ${J[L]==='O'?'onO':''}" onclick="elimJudge('${id}','${L}','O')">○</button><button class="ej ${J[L]==='X'?'onX':''}" onclick="elimJudge('${id}','${L}','X')">×</button><button class="ej ${J[L]==='T'?'onT':''}" onclick="elimJudge('${id}','${L}','T')">△</button></span>`).join('')}
     <button class="ejr" onclick="elimReset('${id}')">초기화</button></div>`;
 }
-function strikeBtnHtml(q,i,locked){ if(locked) return ''; let st=isStruck(q,i); return `<button class="strikeBtn ${st?'on':''}" onclick="elimToggle('${esc(q.id)}',${i})" aria-label="선지 ${i+1} 지우기">${st?'복원':'지움'}</button>`; }
+function strikeBtnHtml(q,i,locked){ if(locked) return ''; let st=isStruck(q,i), tri=!!elimState(q.id).t[i]; return `<span class="markBtns"><button class="strikeBtn ${st?'on':''}" onclick="elimToggle('${esc(q.id)}',${i})" aria-label="선지 ${i+1} 지우기">${st?'복원':'지움'}</button><button class="strikeBtn triBtn ${tri?'on':''}" onclick="elimTri('${esc(q.id)}',${i})" aria-label="선지 ${i+1} 모르겠음">△</button></span>`; }
+function elimTri(id,i){ let st=elimState(id); if(st.t[i]) delete st.t[i]; else st.t[i]=true; render(); }
 function choose(a){
   if(S.submitted) return;
   let q = S.queue[S.qi];
@@ -1669,7 +1675,13 @@ function finishTestExam(){
       }
     }
     let jj = ((S.elim||{})[q.id]||{}).j || {};
-    return { q, idx: idx + 1, userAns, isCorr, unanswered, confused: !!(S.testConfused||{})[q.id], spent, judge: Object.keys(jj).length ? Object.assign({}, jj) : null };
+    let marks = null;
+    if(q.type !== 'ox' && q.choices && q.choices.length){
+      let es = (S.elim||{})[q.id] || {}, x = [], t = [];
+      q.choices.forEach((c,i)=>{ if(isStruck(q,i)) x.push(i); if(es.t && es.t[i]) t.push(i); });
+      if(x.length || t.length) marks = {x, t};
+    }
+    return { q, idx: idx + 1, userAns, isCorr, unanswered, confused: !!(S.testConfused||{})[q.id], spent, judge: Object.keys(jj).length ? Object.assign({}, jj) : null, marks };
   });
   let correctCount = items.filter(it=>it.isCorr).length;
   let unansweredCount = items.filter(it=>it.unanswered).length;
@@ -1691,7 +1703,7 @@ function saveTestHistory(res){
   if(!res || !res.items || !res.items.length) return;
   let summary = { type: S.testType, total: res.total, correct: res.correctCount, wrong: res.wrongCount, unanswered: res.unansweredCount || 0,
     confused: res.confusedCount || 0, score: res.score, spent: res.totalSpentSec, minutes: S.testRunMinutes || S.testMinutes, code: S.testCodeUsed || '' };
-  let items = res.items.map(it=>{ let o = { id: it.q.id, a: it.userAns, c: it.isCorr ? 1 : 0, u: it.unanswered ? 1 : 0, f: it.confused ? 1 : 0, s: it.spent }; if(it.judge) o.j = it.judge; return o; });
+  let items = res.items.map(it=>{ let o = { id: it.q.id, a: it.userAns, c: it.isCorr ? 1 : 0, u: it.unanswered ? 1 : 0, f: it.confused ? 1 : 0, s: it.spent }; if(it.judge) o.j = it.judge; if(it.marks) o.k = it.marks; return o; });
   S.testHist = null;
   if(currentUser){
     api('/api/testhistory', { method: 'POST', body: JSON.stringify({ subj: SUBJ, summary, items }) }).catch(e=>console.warn(e));
@@ -1752,7 +1764,7 @@ async function openTestHistory(id){
   (rec.items||[]).forEach((x, i)=>{
     let q = byId.get(x.id);
     if(!q){ missing++; return; }
-    items.push({ q, idx: i + 1, userAns: x.a || [], isCorr: !!x.c, unanswered: !!x.u, confused: !!x.f, spent: x.s || 0, recovered: !!x.r, judge: x.j || null });
+    items.push({ q, idx: i + 1, userAns: x.a || [], isCorr: !!x.c, unanswered: !!x.u, confused: !!x.f, spent: x.s || 0, recovered: !!x.r, judge: x.j || null, marks: x.k || null });
   });
   S.testResultData = { total: rec.total, items, correctCount: rec.correct, wrongCount: rec.wrong, unansweredCount: rec.unanswered || 0,
     confusedCount: rec.confused || 0, totalSpentSec: rec.spent || 0, score: rec.score, fromHistory: true, at: rec.at, missing };
@@ -1790,11 +1802,23 @@ function judgeLineHtml(it){
     return v===t ? `<span class="jg ok">${L} ${sym(v)} 맞음</span>` : `<span class="jg ng">${L} ${sym(v)} 틀림 (정답 ${sym(t)})</span>`;
   }).join('')}</div>`;
 }
+function reviewChoices(it){
+  let q = it.q, mk = it.marks; if(!mk) return {tri:[], bad:[]};
+  let ans = q.noAnswer ? [] : parseAnswerTokens(q.answer).map(x=>parseInt(x,10)-1);
+  return { tri: (mk.t||[]), bad: (mk.x||[]).filter(i=>ans.includes(i)) };
+}
+function reviewLineHtml(it){
+  let r = reviewChoices(it), c = '①②③④⑤⑥⑦⑧';
+  let list = [...new Set([...r.bad, ...r.tri])].sort((a,b)=>a-b);
+  if(!list.length) return '';
+  return `<div class="judgeLine"><b>복습할 선지:</b> ${list.map(i=>`<span class="jg ${r.bad.includes(i)?'ng':'tri'}">${c[i]||i+1} ${r.bad.includes(i)?'잘못 지움':'△'}</span>`).join('')}</div>`;
+}
 function judgeBadge(it){
-  if(!it.judge) return '';
+  let rc = reviewChoices(it), pre = (rc.bad.length?`<span class="badge red">잘못 지움 ${rc.bad.length}</span>`:'') + (rc.tri.length?`<span class="badge warn">선지△${rc.tri.length}</span>`:'');
+  if(!it.judge) return pre;
   let T = judgeTruth(it.q) || {}, wrong = 0, tri = 0;
   for(let L in it.judge){ if(it.judge[L]==='T') tri++; else if(T[L] && T[L]!==it.judge[L]) wrong++; }
-  return (wrong?`<span class="badge red">판단오류 ${wrong}</span>`:'') + (tri?`<span class="badge warn">△${tri}</span>`:'');
+  return pre + (wrong?`<span class="badge red">판단오류 ${wrong}</span>`:'') + (tri?`<span class="badge warn">△${tri}</span>`:'');
 }
 function retryTestList(){
   let res = S.testResultData; if(!res || !res.items) return [];
@@ -1826,8 +1850,10 @@ function renderTestResultItems(){
       let n = String(i+1);
       let isAns = ansTokens.includes(n);
       let mine = it.userAns.includes(n);
-      return `<div class="resChoice ${isAns?'isAns':''} ${mine&&!isAns&&!q.noAnswer?'isMineWrong':''}">${n}. ${esc(c)}${isAns?' ':''}${mine?' ← 내 선택':''}</div>`;
-    }).join('') : '';
+      let mk = it.marks || {}, sx = (mk.x||[]).includes(i), tr = (mk.t||[]).includes(i);
+      let tag = (sx ? (isAns && !q.noAnswer ? '<span class="cm ng">잘못 지움</span>' : '<span class="cm ok">지움</span>') : '') + (tr ? '<span class="cm tri">△ 모르겠음</span>' : '');
+      return `<div class="resChoice ${isAns?'isAns':''} ${mine&&!isAns&&!q.noAnswer?'isMineWrong':''} ${sx&&!isAns?'struckC':''}">${n}. ${esc(c)}${isAns?' ':''}${mine?' ← 내 선택':''}${tag}</div>`;
+    }).join('') + reviewLineHtml(it) : '';
     let editing = S.editingId === q.id;
     let bk = bookmarks.includes(q.id);
     return `<details class="resItem ${it.isCorr?'rightItem':'wrongItem'}" ${(editing || (S.testResOpen||{})[q.id])?'open':''} ontoggle="testResOpen('${esc(q.id)}', this.open)">
