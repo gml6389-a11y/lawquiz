@@ -45,7 +45,7 @@ button,input,textarea,select{font:inherit}button{cursor:pointer}
 .answer{border:1px solid #dfe4e1;background:#fff;border-radius:13px;padding:14px 16px;text-align:left;line-height:1.5;transition:0.12s}
 .answer.sel{border:2px solid #173d2a;background:#f2f7f4}
 .result{margin-top:18px;padding:18px;border-radius:16px;background:#f5f8f6}.wrong{background:#fff7f7;border:1px solid #efd0d0}.correct{border:1px solid #cfe2d6}
-.explain{border-top:1px solid #e2e6e3;margin-top:14px;padding-top:14px;line-height:1.65;white-space:pre-wrap}.note{margin-top:14px}.note input{width:100%;margin-top:6px;border:1px solid #dfe4e1;border-radius:9px;padding:10px}.note textarea{width:100%;margin-top:6px;border:1px solid #dfe4e1;border-radius:9px;padding:10px;font:inherit;line-height:1.55;resize:vertical;white-space:pre-wrap;box-sizing:border-box}.noteHead{display:flex;align-items:center;gap:8px}.noteStat{font-size:12px;color:#7a837e}.noteStat.dirty{color:#c0392b;font-weight:600}.noteStat.ok{color:#2e7d4f}.noteBtns{display:flex;justify-content:flex-end;margin-top:6px}.noteSave{border:1px solid var(--navy2,#2b4a6f);background:var(--navy2,#2b4a6f);color:#fff;border-radius:8px;padding:6px 16px;font-weight:600;cursor:pointer}
+.explain{border-top:1px solid #e2e6e3;margin-top:14px;padding-top:14px;line-height:1.65;white-space:pre-wrap}.tnavWrap{margin-top:10px}.tnav{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 8px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}.tnav::-webkit-scrollbar{height:6px}.tnav::-webkit-scrollbar-thumb{background:#cfd6d2;border-radius:3px}.tnb{flex:0 0 auto;min-width:34px;height:34px;border-radius:9px;border:1px solid #dfe4e1;background:#fff;color:#56605b;font-size:13px;font-weight:700;cursor:pointer;padding:0 6px}.tnb.done{background:#2e7d4f;border-color:#2e7d4f;color:#fff}.tnb.skip{background:#d64545;border-color:#d64545;color:#fff}.tnb.conf{background:#f2c230;border-color:#e0b020;color:#3a2f00}.tnb.skipconf{background:linear-gradient(135deg,#d64545 50%,#f2c230 50%);border-color:#d64545;color:#fff;text-shadow:0 0 2px rgba(0,0,0,.45)}.tnb.cur{outline:3px solid #173d2a;outline-offset:1px}.tnavLegend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;color:#6b746f}.tnavLegend span{display:inline-flex;align-items:center;gap:4px}.lg{display:inline-block;width:12px;height:12px;border-radius:3px}.lg.done{background:#2e7d4f}.lg.skip{background:#d64545}.lg.conf{background:#f2c230}.note{margin-top:14px}.note input{width:100%;margin-top:6px;border:1px solid #dfe4e1;border-radius:9px;padding:10px}.note textarea{width:100%;margin-top:6px;border:1px solid #dfe4e1;border-radius:9px;padding:10px;font:inherit;line-height:1.55;resize:vertical;white-space:pre-wrap;box-sizing:border-box}.noteHead{display:flex;align-items:center;gap:8px}.noteStat{font-size:12px;color:#7a837e}.noteStat.dirty{color:#c0392b;font-weight:600}.noteStat.ok{color:#2e7d4f}.noteBtns{display:flex;justify-content:flex-end;margin-top:6px}.noteSave{border:1px solid var(--navy2,#2b4a6f);background:var(--navy2,#2b4a6f);color:#fff;border-radius:8px;padding:6px 16px;font-weight:600;cursor:pointer}
 
 /* 하단 6탭 네비게이션 */
 .bottom{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(860px,100%);height:70px;background:#fff;border-top:1px solid #e5e8e6;display:grid;grid-template-columns:repeat(7,1fr);z-index:5}.bottom button{border:0;background:#fff;color:#555}.bottom small{display:block;margin-top:4px;font-size:10px}
@@ -1641,6 +1641,7 @@ function testPlayPage(){
   let m = Math.floor(S.testTimeLeft / 60);
   let s = S.testTimeLeft % 60;
   let answeredCount = Object.keys(S.testAnswers).filter(k=>(S.testAnswers[k]||[]).length).length;
+  S.testVisited = S.testVisited || {}; S.testVisited[q.id] = true;
   return `
     <header class="top">
       <b style="font-size:15px;color:#173d2a">실전 테스트 (${q.type==='ox'?'OX':'5지선다'})${S.testCodeUsed?` <small class="meta">· 코드 ${esc(S.testCodeUsed)}</small>`:''}</b>
@@ -1651,6 +1652,7 @@ function testPlayPage(){
     </header>
     <section class="section">
       <div class="progress"><span style="width:${((S.testQi+1)/S.testQueue.length)*100}%"></span></div>
+      ${testNavHtml()}
       <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 8px;gap:8px">
         <span class="meta"><b>문제 ${S.testQi+1}</b> / ${S.testQueue.length} (응답 ${answeredCount}/${S.testQueue.length})</span>
         <span style="display:flex;align-items:center;gap:6px;min-width:0">
@@ -1688,6 +1690,45 @@ function testPlayPage(){
       </div>
     </section>
   `;
+}
+
+// 문제 번호 이동 바: 푼 문제 초록 · 안 풀고 넘어간 문제 빨강 · 헷갈림 노랑 (안 풂+헷갈림은 반반)
+function testNavState(q, idx){
+  let ans = (S.testAnswers[q.id] || []).length > 0;
+  let conf = !!(S.testConfused || {})[q.id];
+  let skipped = !ans && !!(S.testVisited || {})[q.id] && idx !== S.testQi;
+  return {ans, conf, skipped};
+}
+function testNavHtml(){
+  let list = S.testQueue || [];
+  let cnt = {ans:0, skip:0, conf:0};
+  let btns = list.map((q, i) => {
+    let st = testNavState(q, i), cls = 'tnb';
+    if(st.ans) cnt.ans++; if(st.skipped) cnt.skip++; if(st.conf) cnt.conf++;
+    if(st.skipped && st.conf) cls += ' skipconf';
+    else if(st.conf) cls += ' conf';
+    else if(st.skipped) cls += ' skip';
+    else if(st.ans) cls += ' done';
+    if(i === S.testQi) cls += ' cur';
+    return `<button class="${cls}" onclick="jumpTestQ(${i})" title="${i+1}번">${i+1}</button>`;
+  }).join('');
+  return `<div class="tnavWrap">
+      <div class="tnav" id="tnav">${btns}</div>
+      <div class="tnavLegend"><span><i class="lg done"></i>푼 문제 ${cnt.ans}</span><span><i class="lg skip"></i>건너뜀 ${cnt.skip}</span><span><i class="lg conf"></i>헷갈림 ${cnt.conf}</span>
+        <button class="badge btn red" style="margin-left:auto" onclick="if(confirm('지금 바로 답안을 제출하고 채점할까요?'))finishTestExam()">바로 제출</button></div>
+    </div>`;
+}
+function jumpTestQ(i){
+  if(!S.testQueue || i === S.testQi) return;
+  recordCurrentQuestionTime();
+  S.testQi = Math.max(0, Math.min(S.testQueue.length - 1, i));
+  render();
+}
+function scrollTestNav(){
+  let nav = document.getElementById('tnav'); if(!nav) return;
+  let cur = nav.querySelector('.cur'); if(!cur) return;
+  let left = cur.offsetLeft - nav.clientWidth/2 + cur.offsetWidth/2;
+  nav.scrollLeft = Math.max(0, left);
 }
 
 function toggleConfused(){
@@ -2931,7 +2972,7 @@ function startTestExam(){
   if(fixed) ordered = [...list].sort((a,b)=> ((a.meta||{}).examOrder||0) - ((b.meta||{}).examOrder||0) || (parseInt((a.meta||{}).qno,10)||0) - (parseInt((b.meta||{}).qno,10)||0));
   S.testRunMinutes = fixed ? fixed.minutes : S.testMinutes;
   S.elim = {}; S.testQueue = fixed ? ordered : ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
-  S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {}; S.testConfused = {};
+  S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {}; S.testConfused = {}; S.testVisited = {};
   S.testTimeLeft = S.testRunMinutes * 60;
   S.testCurrentEnterTime = Date.now();
   S.testResultData = null;
@@ -3307,7 +3348,9 @@ function render(){
   if(!SUBJ && !["subjectPage","settingsPage","adminPage","bankPage","testSetupPage","wrongPage","finalPage","wrongListPage","bookmarkPage"].includes(S.screen)) S.screen = "subjectPage";
   if(S.screen === "bankPage" && !bankAllOn){ applyBankAll(); loadAllSubjects(); }
   let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,finalPage,wrongListPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,testHistoryPage,settingsPage,adminPage}[S.screen]||home;
+  let prevNav = document.getElementById('tnav'), prevLeft = prevNav ? prevNav.scrollLeft : null;
   document.getElementById("app").innerHTML='<div class="app">'+fn()+'</div>';
+  if(S.screen === 'testPlayPage'){ let nav = document.getElementById('tnav'); if(nav){ if(prevLeft !== null) nav.scrollLeft = prevLeft; let cur = nav.querySelector('.cur'); if(cur && (cur.offsetLeft < nav.scrollLeft || cur.offsetLeft + cur.offsetWidth > nav.scrollLeft + nav.clientWidth)) scrollTestNav(); } }
 }
 function clearLogin(){
   currentUser = null; authToken = null; isAdmin = false;
