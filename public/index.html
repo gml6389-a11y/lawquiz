@@ -1243,9 +1243,27 @@ function isOwnQ(q){ return (q.meta && q.meta.app === SUBJ) || (!(q.meta && q.met
 const SRC_TAG_SUBJ = {const:1, admin:1};
 const SRC_TAG_RE = /\s*\[(?![^\]]*(?:시행|별표|사례|지문|각 호))(?=[^\]]*\d)[^\[\]「」]{1,60}\]/g;
 function stripSrcTags(t){ return String(t).replace(SRC_TAG_RE, '').replace(/\s*\[예상\]/g, '').replace(/[ \t]+$/gm, ''); }
+// 헌법 > 헌법재판소(378문제)를 교재 하위 목차대로 나눔 (핵지총 문제 번호 기준)
+const CONST_COURT_SUB = [[1543,'헌법재판제도'],[1553,'지위와 조직'],[1608,'심판절차'],[1672,'위헌법률심판'],[1694,'탄핵심판'],[1698,'정당해산심판'],[1754,'권한쟁의심판'],[99999,'헌법소원심판']];
+function splitConstCourt(q){
+  let p = q.categoryPath;
+  if(!Array.isArray(p) || p.length !== 3 || p[2] !== '헌법재판소') return;
+  let n = parseInt(q.number, 10);
+  if(!(n >= 1540)) return;
+  let sub = CONST_COURT_SUB.find(([hi]) => n <= hi)[1];
+  q.categoryPath = p.concat(sub);
+  q.category = q.categoryPath.join(' > ');
+}
+function inLeaves(set, path){
+  let k = leafKey(path);
+  if(set.has(k)) return true;
+  for(let s of set) if(k.startsWith(s + ' > ')) return true;
+  return false;
+}
 function prepQ(q){
   q.meta = q.meta || {};
   if(SRC_TAG_SUBJ[q.meta.app] && typeof q.text === 'string') q.text = stripSrcTags(q.text);
+  if(q.meta.app === 'const') splitConstCourt(q);
   q.noAnswer = !!q.meta.noAnswer;
   q.multi = !!q.meta.multi;
   return q;
@@ -1969,7 +1987,7 @@ function selList(type, mode, sel, inclMastered){
   if(mode === "unit"){
     let set = new Set(sel.leaves);
     if(sel === S.sel) base = base.filter(unitSrcOk);
-    return base.filter(q => set.has(leafKey(q.categoryPath)));
+    return base.filter(q => inLeaves(set, q.categoryPath));
   }
   return base;
 }
@@ -2309,7 +2327,18 @@ function renderUnitPicker(target, qtype){
               <span style="font-size:13px;font-weight:700">${esc(n2.name)} <small style="color:#777;font-weight:600">(${prog(n2)})</small></span>
               <button class="badge btn ${s2.all?'blue':''}" onclick="toggleNode('${target}',${kid(leafKey(n2.path))},'${qtype}')">${s2.all?'✓ 해제':'전체 선택'}</button>
             </div>
-            <div class="chips">${kids.map(k3 => chip(n2.children[k3])).join('')}</div>
+            <div class="chips">${kids.map(k3 => {
+              let n3 = n2.children[k3], kids4 = Object.keys(n3.children);
+              if(!kids4.length) return chip(n3);
+              let s3 = nodeState(n3);
+              return `<div class="tocSub3" style="width:100%;border-left:3px solid #dfe4e1;padding:4px 0 4px 10px;margin:4px 0">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px">
+                  <span style="font-size:13px;font-weight:700">${esc(n3.name)} <small style="color:#777;font-weight:600">(${prog(n3)})</small></span>
+                  <button class="badge btn ${s3.all?'blue':''}" onclick="toggleNode('${target}',${kid(leafKey(n3.path))},'${qtype}')">${s3.all?'✓ 해제':'전체 선택'}</button>
+                </div>
+                <div class="chips">${kids4.map(k4 => chip(n3.children[k4])).join('')}</div>
+              </div>`;
+            }).join('')}</div>
           </div>`;
         }).join('')}
       </div>` : ''}
@@ -2497,7 +2526,7 @@ function poolBase(){
 }
 function poolSolveList(){
   let base = pickerBase("wrong", S.wrongType), p = P();
-  if(p.mode === "unit"){ let set = new Set(p.sel.leaves); base = base.filter(q => set.has(leafKey(q.categoryPath))); }
+  if(p.mode === "unit"){ let set = new Set(p.sel.leaves); base = base.filter(q => inLeaves(set, q.categoryPath)); }
   else if(p.mode === "exam"){ let set = new Set(p.sel.exams); base = base.filter(q => q.meta && set.has(q.meta.examTag)); }
   return base;
 }
