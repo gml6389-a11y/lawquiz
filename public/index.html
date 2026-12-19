@@ -3409,8 +3409,28 @@ document.addEventListener("keydown", function(e){
 });
 
 // 핵심 해설: meta.brief가 있으면 먼저 보여 주고, 원문 해설은 접어 둠
-function briefHtml(text){
-  return esc(text).replace(/^(.*?)\s→\s(.*)$/gm, (m,a,b)=>`<span class="fixLine"><del>${a}</del> → <ins>${b}</ins></span>`);
+function briefFixLine(line){
+  return line.replace(/^(.*?)\s→\s(.*)$/, (m,a,b)=>`<span class="fixLine"><del>${a}</del> → <ins>${b}</ins></span>`);
+}
+// 취소선(틀린 → 맞는)은 틀린(X) 지문의 첫 화살표 줄에만. 맞는(O) 지문의 화살표는 그대로 글자로 둔다.
+function briefHtml(text, q){
+  if(!q) return esc(text).split('\n').map(briefFixLine).join('\n');
+  let lines = esc(text).split('\n');
+  let ans = String(q.answer == null ? '' : q.answer).trim().toUpperCase();
+  let hasSec = lines.some(l => /^\[[^\]]{1,4}\]\s*[OX]\s*$/.test(l.trim()));
+  if(q.type === 'ox' && !hasSec){
+    if(ans !== 'X') return lines.join('\n');
+    let done = false;
+    return lines.map(l => { if(!done && /\s→\s/.test(l)){ done = true; return briefFixLine(l); } return l; }).join('\n');
+  }
+  if(!hasSec) return lines.map(briefFixLine).join('\n');
+  let mode = '', done = true;
+  return lines.map(l => {
+    let m = l.trim().match(/^\[[^\]]{1,4}\]\s*([OX])\s*$/);
+    if(m){ mode = m[1]; done = false; return l; }
+    if(mode === 'X' && !done && /\s→\s/.test(l)){ done = true; return briefFixLine(l); }
+    return l;
+  }).join('\n');
 }
 function qTextHtml(q){
   let h = esc(q.text);
@@ -3431,7 +3451,7 @@ function explainBlockInner(q){
     let open = !!S.explainOpen[q.id];
     let tag = q.meta.aiBrief ? `<div class="aiTag">AI 작성 해설${q.meta.review ? ' · <b>검토 필요</b>' : ''} — 원 해설이 없어 Claude가 작성했습니다</div>` : (q.meta.explSrc ? `<div class="srcTag">원문 해설: ${esc(q.meta.explSrc)}</div>` : '');
     let arts = (q.meta.articles||[]).length ? `<details class="artBox"${q.type==='ox'?' open':''}><summary>📜 관련 조문 원문</summary>${q.meta.articles.map(t=>`<div class="artText">${esc(t)}</div>`).join('')}</details>` : '';
-    return `${tag}<div class="briefBox">${briefHtml(brief)}</div>${arts}
+    return `${tag}<div class="briefBox">${briefHtml(brief, q)}</div>${arts}
       ${raw ? `<button class="foldBtn" onclick="S.explainOpen['${esc(q.id)}']=!S.explainOpen['${esc(q.id)}'];render()">${open?'원문 해설 접기 ▲':'원문 해설 보기 ▼'}</button>
       ${open ? `<p class="rawExplain">${explainHtml(q)}</p>` : ''}` : ''}`;
   }
