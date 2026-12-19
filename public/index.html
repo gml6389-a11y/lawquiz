@@ -1239,7 +1239,7 @@ async function uploadJsonFile(input){
 // ===== 상법짱2026 =====
 // ===== 상법짱2026 공통 도우미 =====
 function isOwnQ(q){ return (q.meta && q.meta.app === SUBJ) || (!(q.meta && q.meta.app) && SUBJ === "sangbeop2026"); }
-// 헌법·행정법 지문 끝의 출처 표시([18·15변시][22국가7급][23-1] 등) 숨김
+// 헌법·행정법(가족법은 [15년 4회]만) 지문 끝의 출처 표시([18·15변시][22국가7급][23-1] 등) 숨김
 const SRC_TAG_SUBJ = {const:1, admin:1};
 const SRC_TAG_RE = /\s*\[(?![^\]]*(?:시행|별표|사례|지문|각 호))(?=[^\]]*\d)[^\[\]「」]{1,60}\]/g;
 function stripSrcTags(t){ return String(t).replace(SRC_TAG_RE, '').replace(/\s*\[예상\]/g, '').replace(/[ \t]+$/gm, ''); }
@@ -1263,6 +1263,7 @@ function inLeaves(set, path){
 function prepQ(q){
   q.meta = q.meta || {};
   if(SRC_TAG_SUBJ[q.meta.app] && typeof q.text === 'string') q.text = stripSrcTags(q.text);
+  if(q.meta.app === 'family' && typeof q.text === 'string') q.text = q.text.replace(/\s*\[\d{2}년\s*\d+회\]/g, '');
   if(q.meta.app === 'const') splitConstCourt(q);
   q.noAnswer = !!q.meta.noAnswer;
   q.multi = !!q.meta.multi;
