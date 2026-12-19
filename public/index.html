@@ -1301,8 +1301,6 @@ function srcLine(q){
   if(s){
     let pg = String(q.sourcePages || '').replace(/[\[\]\s]/g, '');
     if(pg && !/쪽|p\.|\d+번/.test(s)) s += ` · ${pg.replace(/,/g, ', ')}쪽`;
-    let yrs = q.meta.years && /변시|법행|모의|사시|국가|법원|입법|지방|경찰|예상/.test(q.meta.years) ? String(q.meta.years).trim() : '';
-    if(yrs && SRC_TAG_SUBJ[q.meta.app]) s += ` · 출제 ${yrs}`;
   }
   return (s ? `<div class="srcLine">출처: ${esc(s)}</div>` : "") + also;
 }
