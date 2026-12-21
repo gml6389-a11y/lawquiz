@@ -305,6 +305,13 @@ async function seedQuestions(sj) {
     const chunk = ids.slice(i, i + 500);
     await q(`INSERT INTO seed_rows (id, seeded_at) SELECT unnest($1::text[]), $2 ON CONFLICT (id) DO UPDATE SET seeded_at = EXCLUDED.seeded_at`, [chunk, now]);
   }
+  // 데이터 파일에서 삭제 목록(removed)에 올린 문제는 DB에서도 지움
+  const removed = Array.isArray(data.removed) ? data.removed.filter(id => !ids.includes(id)) : [];
+  if (removed.length) {
+    for (const t of ['questions', 'user_stats', 'user_bookmarks', 'user_finalcheck', 'user_mastered'])
+      await q(`DELETE FROM ${t} WHERE ${t === 'questions' ? 'id' : 'question_id'} = ANY($1::text[])`, [removed]);
+    console.log(`[${sj.name}] 삭제 목록 반영: ${removed.length}문제`);
+  }
   await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [vkey, data.version]);
   console.log(`[${sj.name}] 문제 데이터 반영 완료: 추가 ${added} / 갱신 ${updated} / 사이트 수정·삭제본 유지 ${kept}`);
 }
