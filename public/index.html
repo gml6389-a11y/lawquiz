@@ -365,12 +365,15 @@ details{border-color:var(--line)}
 .retryChk input{width:18px;height:18px}
 
 .tgrpBox{border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-top:8px}
-.tgrpRow{display:grid;grid-template-columns:minmax(110px,1.2fr) 2fr 44px 64px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.tgrpRow{display:grid;grid-template-columns:minmax(120px,1fr) auto 48px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.tgrpStep{display:flex;gap:6px;align-items:center}
+.tgrpStep button{margin:0;padding:8px 10px;flex:none}
+.tgrpStep input,.tgrpQuick input{width:72px;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;text-align:center}
+.tgrpQuick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0 4px}
+.tgrpQuick button{margin:0;padding:8px 12px;flex:none}
 .tgrpRow:last-child{border-bottom:none}
 .tgrpName{font-weight:600}
 .tgrpPct{color:var(--muted,#667);text-align:right;font-size:14px}
-.tgrpN{text-align:right;color:#173d2a}
-.tgrpRow input[type=range]{width:100%}
 
 .tsRow{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
 .tsRow:last-child{border-bottom:none}
@@ -392,7 +395,7 @@ let allBank = [];
 let appInfo = {title:"변시짱", exams:[], categoryOrder:[], version:""};
 // 변시짱: 현재 과목, 과목 목록, 과목별 설정 묶음
 let SUBJ = null, subjectsList = [], rootSettings = {}, todayBySubj = [], subjectsLoaded = false;
-const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(푸에테)","민사법"],["sangbeop2026","상법(기말대비용)","민사법"],["choipan","민/상 최판","민사법"],["family","가족법","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"],["mock2026","2026 모의(6·8·10)","모의고사"]];
+const SUBJ_ORDER = [["const","헌법","공법"],["admin","행정법","공법"],["civil","민법","민사법"],["civpro","민사소송법","민사법"],["combar","상법(푸에테)","민사법"],["sangbeop2026","상법(기말대비용)","민사법"],["family","가족법","민사법"],["crim","형법","형사법"],["crimpro","형사소송법","형사법"],["mock2026","2026 모의(6·8·10)","모의고사"]];
 function subjName(k){ let x = SUBJ_ORDER.find(v=>v[0]===k); return x ? x[1] : k; }
 function lsKey(k){ return SUBJ && SUBJ !== "sangbeop2026" ? k + "_" + SUBJ : k; }
 const FS_LEVELS = [["0.9","작게"],["1","보통"],["1.15","크게"]];
@@ -2922,7 +2925,7 @@ function mockFixed(){
 }
 function testSetupPage(){
   if(S.tgrp || !SUBJ || TEST_EXCL[SUBJ]) return topBar("실전 테스트 설정", "home") + `
-    <section class="title"><h1>실전 테스트</h1><p>${S.tgrp ? '선택한 분야의 과목을 비율대로 섞어 무작위로 출제합니다.' : '분야 전체 또는 과목을 고르세요.'}</p>
+    <section class="title"><h1>실전 테스트</h1><p>${S.tgrp ? '과목별로 정한 문제 수만큼 섞어 무작위로 출제합니다.' : '분야 전체 또는 과목을 고르세요.'}</p>
       <button class="secondary" style="margin-top:10px;padding:10px 14px" onclick="go('testHistoryPage')">지난 테스트 이력 보기</button></section>
     <section class="section">${testSubjPicker()}</section>
     ${S.tgrp ? `<section class="section">${grpSetupHtml()}</section>` : ''}
@@ -3026,15 +3029,32 @@ function testSubjPicker(){
 const TGRP = ["공법","민사법","형사법"];
 let grpData = {};   // 과목키 → {bank, mastered:Set}
 function grpSubjects(g){ return SUBJ_ORDER.filter(v=>v[2]===g && !TEST_EXCL[v[0]]).map(v=>v[0]); }
-function grpWeights(g){
-  S.tgrpW = S.tgrpW || {};
-  if(!S.tgrpW[g]){
-    let saved = null; try { saved = JSON.parse(localStorage.getItem("bsj_tgrpW_"+g)||"null"); } catch(e){}
-    S.tgrpW[g] = Object.assign(Object.fromEntries(grpSubjects(g).map(k=>[k,1])), saved || {});
+function grpCounts(g){
+  S.tgrpN = S.tgrpN || {};
+  if(!S.tgrpN[g]){
+    let saved = null; try { saved = JSON.parse(localStorage.getItem("bsj_tgrpN_"+g)||"null"); } catch(e){}
+    S.tgrpN[g] = Object.assign(Object.fromEntries(grpSubjects(g).map(k=>[k,10])), saved || {});
   }
-  return S.tgrpW[g];
+  return S.tgrpN[g];
 }
-function setGrpWeight(g, k, v){ grpWeights(g)[k] = Math.max(0, Math.min(10, v|0)); try { localStorage.setItem("bsj_tgrpW_"+g, JSON.stringify(S.tgrpW[g])); } catch(e){} render(); }
+function saveGrpCounts(g){ try { localStorage.setItem("bsj_tgrpN_"+g, JSON.stringify(S.tgrpN[g])); } catch(e){} }
+function setGrpCount(g, k, v){ let c = grpCounts(g); c[k] = Math.max(0, Math.min(grpPool(k).length, Math.round(+v || 0))); saveGrpCounts(g); render(); }
+// 총 문제 수를 과목별로 나눔: mode 'even' 균등, 'pool' 보유 문제 수 비례
+function grpSpread(g, mode){
+  let el = document.getElementById('tgrpTotal'); let total = Math.max(0, parseInt(el && el.value, 10) || 0);
+  let ks = grpSubjects(g), cap = Object.fromEntries(ks.map(k=>[k, grpPool(k).length]));
+  let w = Object.fromEntries(ks.map(k=>[k, mode === 'pool' ? cap[k] : (cap[k] ? 1 : 0)]));
+  let n = Object.fromEntries(ks.map(k=>[k,0])), left = Math.min(total, ks.reduce((a,k)=>a+cap[k],0)), act = ks.filter(k=>w[k]>0);
+  while(left > 0 && act.length){
+    let sw = act.reduce((a,k)=>a+w[k],0), give = {};
+    act.forEach(k=>{ give[k] = Math.floor(left * w[k] / sw); });
+    let rem = left - act.reduce((a,k)=>a+give[k],0);
+    act.slice().sort((a,b)=> (left*w[b]/sw - give[b]) - (left*w[a]/sw - give[a])).forEach(k=>{ if(rem>0){ give[k]++; rem--; } });
+    let used = 0; act.forEach(k=>{ let t = Math.min(give[k], cap[k]-n[k]); n[k]+=t; used+=t; });
+    left -= used; act = act.filter(k=>n[k] < cap[k]); if(!used) break;
+  }
+  S.tgrpN[g] = n; saveGrpCounts(g); render();
+}
 async function ensureGrpLoaded(g){
   let need = grpSubjects(g).filter(k => !grpData[k]);
   if(!need.length) return true;
@@ -3056,51 +3076,37 @@ function grpPool(k){
   let d = grpData[k]; if(!d) return [];
   return d.bank.filter(q => q.type === "ox" && !(q.meta && (q.meta.hidden || q.meta.dupOf)) && !d.mastered.has(q.id));
 }
-// 비율대로 문제 수 배분 (과목 문제가 모자라면 남는 수를 다른 과목에 넘김)
-function grpAlloc(g, total){
-  let w = grpWeights(g), ks = grpSubjects(g).filter(k => (w[k]||0) > 0 && grpPool(k).length);
-  let cap = Object.fromEntries(ks.map(k=>[k, grpPool(k).length])), n = Object.fromEntries(ks.map(k=>[k,0]));
-  total = Math.min(total, ks.reduce((a,k)=>a+cap[k],0));
-  let left = total, act = ks.slice();
-  while(left > 0 && act.length){
-    let sw = act.reduce((a,k)=>a+w[k],0), give = {}, used = 0;
-    act.forEach(k=>{ give[k] = Math.floor(left * w[k] / sw); });
-    let rem = left - act.reduce((a,k)=>a+give[k],0);
-    act.slice().sort((a,b)=> (left*w[b]/sw - give[b]) - (left*w[a]/sw - give[a])).forEach(k=>{ if(rem>0){ give[k]++; rem--; } });
-    act.forEach(k=>{ let t = Math.min(give[k], cap[k]-n[k]); n[k]+=t; used+=t; });
-    left -= used;
-    act = act.filter(k => n[k] < cap[k]);
-    if(!used) break;
-  }
-  return n;
-}
 function grpSetupHtml(){
   let g = S.tgrp;
   if(S.tgrpLoading || grpSubjects(g).some(k=>!grpData[k])) return `<div class="empty" style="padding:30px 10px">${esc(g)} 과목 문제를 불러오는 중…</div>`;
-  let w = grpWeights(g), ks = grpSubjects(g);
-  let maxCnt = ks.reduce((a,k)=>a + ((w[k]||0)>0 ? grpPool(k).length : 0), 0);
-  let want = Math.min(S.testLimit || 20, maxCnt);
-  let n = grpAlloc(g, want), sumW = ks.reduce((a,k)=>a+(w[k]||0),0);
+  let c = grpCounts(g), ks = grpSubjects(g);
+  ks.forEach(k=>{ if(c[k] > grpPool(k).length) c[k] = grpPool(k).length; });
+  let total = ks.reduce((a,k)=>a+(c[k]||0),0);
   let rows = ks.map(k=>`<div class="tgrpRow">
-      <span class="tgrpName">${esc(subjName(k))}<small class="meta"> ${grpPool(k).length}문제</small></span>
-      <input type="range" min="0" max="10" step="1" value="${w[k]||0}" onchange="setGrpWeight('${g}','${k}',parseInt(this.value,10))">
-      <span class="tgrpPct">${sumW ? Math.round((w[k]||0)*100/sumW) : 0}%</span>
-      <b class="tgrpN">${n[k]||0}문제</b>
+      <span class="tgrpName">${esc(subjName(k))}<small class="meta"> ${grpPool(k).length}문제 중</small></span>
+      <div class="tgrpStep">
+        <button class="secondary" onclick="setGrpCount('${g}','${k}',${(c[k]||0)-5})">−5</button>
+        <input type="number" inputmode="numeric" min="0" max="${grpPool(k).length}" value="${c[k]||0}" onchange="setGrpCount('${g}','${k}',this.value)">
+        <button class="secondary" onclick="setGrpCount('${g}','${k}',${(c[k]||0)+5})">+5</button>
+      </div>
+      <span class="tgrpPct">${total ? Math.round((c[k]||0)*100/total) : 0}%</span>
     </div>`).join('');
   return `
-    <div style="margin-top:6px"><b>1. 과목별 비율</b> <small class="meta">(0 = 제외 · OX형 · 완벽이해 문제 제외)</small></div>
-    <div class="tgrpBox">${rows}</div>
-    <div class="notice ${maxCnt?'good':''}" style="margin-top:6px">출제 가능한 문제: <b>${maxCnt}</b>개</div>
-    ${maxCnt ? `
-    <div style="margin-top:22px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><b>2. 문제 수</b><b style="color:#173d2a;font-size:18px">${want}문제</b></div>
-      <div class="rangeWrap"><input type="range" min="5" max="${Math.min(200, maxCnt)}" step="5" value="${want}" onchange="S.testLimit=parseInt(this.value,10);render()"></div>
+    <div style="margin-top:6px"><b>1. 과목별 문제 수</b> <small class="meta">(0 = 제외 · OX형 · 완벽이해 문제 제외)</small></div>
+    <div class="tgrpBox">${rows}
+      <div class="tgrpQuick"><span class="meta">빠른 배분</span>
+        <input id="tgrpTotal" type="number" inputmode="numeric" min="0" value="${total || 40}"><span class="meta">문제를</span>
+        <button class="secondary" onclick="grpSpread('${g}','even')">과목별 균등</button>
+        <button class="secondary" onclick="grpSpread('${g}','pool')">문제 수 비례</button>
+      </div>
     </div>
+    <div class="notice ${total?'good':''}" style="margin-top:6px">총 <b>${total}</b>문제</div>
+    ${total ? `
     <div style="margin-top:16px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><b>3. 시험 제한 시간 (5분 단위)</b><b id="tmLabel" style="color:#c02b2b;font-size:18px">${S.testMinutes}분</b></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>2. 시험 제한 시간 (5분 단위)</b><b id="tmLabel" style="color:#c02b2b;font-size:18px">${S.testMinutes}분</b></div>
       <div class="rangeWrap"><input type="range" min="5" max="180" step="5" value="${S.testMinutes}" oninput="S.testMinutes=parseInt(this.value,10);document.getElementById('tmLabel').innerText=this.value+'분'"></div>
     </div>
-    <button class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startGrpTest()">${esc(g)} 전체 테스트 시작 (${want}문제)</button>` : `<div class="empty" style="padding:30px 10px">비율을 1 이상으로 올린 과목이 없습니다.</div>`}`;
+    <button class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startGrpTest()">${esc(g)} 전체 테스트 시작 (${total}문제)</button>` : `<div class="empty" style="padding:30px 10px">문제 수를 1 이상으로 정한 과목이 없습니다.</div>`}`;
 }
 async function toggleGrp(g){
   S.tgrp = S.tgrp === g ? null : g;
@@ -3109,11 +3115,9 @@ async function toggleGrp(g){
 }
 function startGrpTest(){
   let g = S.tgrp; if(!g) return;
-  let ks = grpSubjects(g), w = grpWeights(g);
-  let maxCnt = ks.reduce((a,k)=>a + ((w[k]||0)>0 ? grpPool(k).length : 0), 0);
-  let n = grpAlloc(g, Math.min(S.testLimit || 20, maxCnt));
+  let ks = grpSubjects(g), n = grpCounts(g);
   let picked = [];
-  ks.forEach(k=>{ if(n[k]) picked = picked.concat(shuffleArray(grpPool(k).slice()).slice(0, n[k])); });
+  ks.forEach(k=>{ if(n[k]>0) picked = picked.concat(shuffleArray(grpPool(k).slice()).slice(0, n[k])); });
   if(!picked.length){ alert("출제할 문제가 없습니다."); return; }
   S.testType = "ox"; S.testCodeUsed = ""; S.testGrpRun = g;
   S.testRunMinutes = S.testMinutes;
@@ -3303,7 +3307,7 @@ function lastSessInfo(ls){
 function lastSubjKey(){
   let k = rootSettings && rootSettings.lastSubj;
   if(!k){ try { k = localStorage.getItem("bsj_subj"); } catch(e){} }
-  return k;
+  return SUBJ_ORDER.some(v=>v[0]===k) ? k : null;
 }
 function subjectPage(){
   let td = todayStat(), last = lastSubjKey();

@@ -105,7 +105,6 @@ const SUBJECTS = [
   { key: 'civpro', name: '민사소송법', group: '민사법' },
   { key: 'combar', name: '상법(푸에테)', group: '민사법' },
   { key: 'sangbeop2026', name: '상법(기말대비용)', group: '민사법' },
-  { key: 'choipan', name: '민/상 최판', group: '민사법' },
   { key: 'family', name: '가족법', group: '민사법' },
   { key: 'crim', name: '형법', group: '형사법' },
   { key: 'crimpro', name: '형사소송법', group: '형사법' },
@@ -284,8 +283,9 @@ async function seedQuestions(sj) {
   if (cur.rows[0] && cur.rows[0].value === data.version) {
     return console.log(`[${sj.name}] 최신 상태 (버전 ${data.version}, ${data.questions.length}문제)`);
   }
-  const seededRows = await q(`SELECT s.id, qq.updated_by FROM seed_rows s LEFT JOIN questions qq ON qq.id = s.id`);
+  const seededRows = await q(`SELECT s.id, qq.updated_by, qq.app, qq.meta FROM seed_rows s LEFT JOIN questions qq ON qq.id = s.id`);
   const seeded = new Map(seededRows.rows.map(r => [r.id, r.updated_by]));
+  const rowApp = new Map(seededRows.rows.map(r => [r.id, r]));
   const now = new Date().toISOString();
   const rows = []; const ids = [];
   let added = 0, updated = 0, kept = 0;
@@ -293,7 +293,17 @@ async function seedQuestions(sj) {
     if (seeded.has(x.id)) {
       const by = seeded.get(x.id);
       if (by === null || by === undefined) { kept++; continue; } // 사이트에서 삭제한 문제
-      if (by !== SEED_USER) { kept++; continue; }                 // 사이트에서 수정한 문제
+      if (by !== SEED_USER) {                                     // 사이트에서 수정한 문제
+        const r0 = rowApp.get(x.id);
+        if (r0 && r0.app && r0.app !== sj.key) {                  // 다른 과목으로 옮긴 문제(예: 민/상 최판): 내용은 두고 과목·목차만 옮김
+          let m = {}; try { m = JSON.parse(r0.meta || '{}') || {}; } catch (e) {}
+          m.app = sj.key;
+          await q(`UPDATE questions SET app = $2, categorypath = $3, category = $4, subject = $5, meta = $6 WHERE id = $1`,
+            [x.id, sj.key, JSON.stringify(x.categoryPath), x.category, x.subject, JSON.stringify(m)]);
+          invalidateBank();
+        }
+        kept++; continue;
+      }
       updated++;
     } else added++;
     rows.push([x.id, x.number, x.group, x.subject, JSON.stringify(x.categoryPath), x.category, x.type, x.text,
