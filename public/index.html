@@ -371,6 +371,12 @@ details{border-color:var(--line)}
 .tgrpPct{color:var(--muted,#667);text-align:right;font-size:14px}
 .tgrpN{text-align:right;color:#173d2a}
 .tgrpRow input[type=range]{width:100%}
+
+.tsRow{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.tsRow:last-child{border-bottom:none}
+.tsG{flex:none;width:64px;padding-top:9px}
+.tsRow .subjChips{flex:1}
+.tsAll{font-weight:700}
 </style>
 </head>
 <body><div id="app"></div>
@@ -1802,7 +1808,8 @@ function finishTestExam(){
 }
 
 // ===== 실전 테스트 이력 =====
-function histLocalKey(){ return 'law_quiz_testhist_' + SUBJ; }
+function histSubj(){ return S.tgrp ? 'grp:' + S.tgrp : SUBJ; }
+function histLocalKey(){ return 'law_quiz_testhist_' + histSubj(); }
 function histLocalLoad(){ try { return JSON.parse(localStorage.getItem(histLocalKey()) || '[]'); } catch(e){ return []; } }
 function histLocalSave(arr){ try { localStorage.setItem(histLocalKey(), JSON.stringify(arr.slice(0, 100))); } catch(e){} }
 function saveTestHistory(res){
@@ -1813,7 +1820,7 @@ function saveTestHistory(res){
   let items = res.items.map(it=>{ let o = { id: it.q.id, a: it.userAns, c: it.isCorr ? 1 : 0, u: it.unanswered ? 1 : 0, f: it.confused ? 1 : 0, s: it.spent }; if(it.judge) o.j = it.judge; if(it.marks) o.k = it.marks; return o; });
   S.testHist = null;
   if(currentUser){
-    api('/api/testhistory', { method: 'POST', body: JSON.stringify({ subj: SUBJ, summary, items }) }).catch(e=>console.warn(e));
+    api('/api/testhistory', { method: 'POST', body: JSON.stringify({ subj: S.testGrpRun ? 'grp:' + S.testGrpRun : SUBJ, summary, items }) }).catch(e=>console.warn(e));
   } else {
     let arr = histLocalLoad();
     arr.unshift(Object.assign({ id: 'L' + Date.now(), at: new Date().toISOString(), items }, summary));
@@ -1821,7 +1828,7 @@ function saveTestHistory(res){
   }
 }
 function loadTestHistory(){
-  let subj = SUBJ;
+  let subj = histSubj();
   let user = currentUser;
   S.testHist = { subj, user, loading: true, items: [] };
   if(!currentUser){
@@ -1834,8 +1841,8 @@ function loadTestHistory(){
 }
 function fmtSec(t){ t = t || 0; return Math.floor(t/60) + '분 ' + (t%60) + '초'; }
 function testHistoryPage(){
-  if(!SUBJ) return noSubjPage("테스트 이력", "testHistoryPage");
-  if(!S.testHist || S.testHist.subj !== SUBJ || S.testHist.user !== currentUser) loadTestHistory();
+  if(!SUBJ && !S.tgrp) return noSubjPage("테스트 이력", "testHistoryPage");
+  if(!S.testHist || S.testHist.subj !== histSubj() || S.testHist.user !== currentUser) loadTestHistory();
   let h = S.testHist;
   let rows = h.loading ? `<div class="empty" style="padding:30px 10px">불러오는 중…</div>` :
     h.error ? `<div class="notice">이력을 불러오지 못했어요: ${esc(h.error)}</div>` :
@@ -1852,9 +1859,10 @@ function testHistoryPage(){
   return topBar("테스트 이력", "testSetupPage") + `
     <section class="title">
       <h1>테스트 이력</h1>
-      <p>${esc(subjName(SUBJ))} · ${currentUser ? `[${esc(currentUser)}] 계정에 저장` : '게스트 모드(이 기기에만 저장)'} · 눌러서 결과 다시 보기</p>
+      <p>${esc(S.tgrp ? S.tgrp + ' 전체' : subjName(SUBJ))} · ${currentUser ? `[${esc(currentUser)}] 계정에 저장` : '게스트 모드(이 기기에만 저장)'} · 눌러서 결과 다시 보기</p>
     </section>
-    <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testHistoryPage')}</div></section>
+    <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testHistoryPage')}</div>
+      <div class="subjChips" style="margin-top:8px">${TGRP.map(g=>`<button class="${S.tgrp===g?'primary':'secondary'}" onclick="S.tgrp='${g}';S.testHist=null;render()">${g} 전체</button>`).join('')}</div></section>
     <section class="section">${rows}
     </section>
     ${bottom()}`;
@@ -2913,7 +2921,12 @@ function mockFixed(){
   return { minutes };
 }
 function testSetupPage(){
-  if(!SUBJ) return noSubjPage("실전 테스트", "testSetupPage");
+  if(S.tgrp || !SUBJ || TEST_EXCL[SUBJ]) return topBar("실전 테스트 설정", "home") + `
+    <section class="title"><h1>실전 테스트</h1><p>${S.tgrp ? '선택한 분야의 과목을 비율대로 섞어 무작위로 출제합니다.' : '분야 전체 또는 과목을 고르세요.'}</p>
+      <button class="secondary" style="margin-top:10px;padding:10px 14px" onclick="go('testHistoryPage')">지난 테스트 이력 보기</button></section>
+    <section class="section">${testSubjPicker()}</section>
+    ${S.tgrp ? `<section class="section">${grpSetupHtml()}</section>` : ''}
+    ${bottom()}`;
   if(mockMcqMode() && S.testScope === 'all') S.testScope = 'exam';
   let fixed = mockFixed();
   let cnt = testList().length;
@@ -2928,11 +2941,8 @@ function testSetupPage(){
       <p>선택한 범위에서 무작위로 출제됩니다. 정답·해설 없이 끝까지 푼 뒤 한꺼번에 채점합니다.</p>
       <button class="secondary" style="margin-top:10px;padding:10px 14px" onclick="go('testHistoryPage')">지난 테스트 이력 보기</button>
     </section>
-    <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testSetupPage')}</div>
-      <div style="margin-top:12px"><b>과목 묶음</b> <small class="meta">(여러 과목을 섞어 출제)</small></div>
-      <div class="subjChips" style="margin-top:8px">${TGRP.map(g=>`<button class="${S.tgrp===g?'primary':'secondary'}" onclick="toggleGrp('${g}')">${g} 전체</button>`).join('')}</div>
-    </section>
-    ${S.tgrp ? `<section class="section">${grpSetupHtml()}</section>${bottom()}` : `<section class="section">
+    <section class="section">${testSubjPicker()}</section>
+    <section class="section">
       ${hasMcq() ? `<b>1. 문제 유형</b>
       <div class="segmentedControl">
         <button class="${S.testType==='ox'?'active':''}" onclick="S.testType='ox';S.testSel=newSel();render()">OX형</button>
@@ -2981,7 +2991,7 @@ function testSetupPage(){
       <button id="tcBtn" class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startTestExam()">테스트 시작 (${fixed ? cnt : val}문제 / ${fixed ? fixed.minutes : S.testMinutes}분)</button>
       ` : `<div class="empty" style="padding:30px 10px">출제 범위를 선택하세요.</div>`}
     </section>
-    ${bottom()}`}`;
+    ${bottom()}`;
 }
 function startTestExam(){
   S.testGrpRun = null;
@@ -3004,15 +3014,23 @@ function startTestExam(){
 }
 
 // ===== 과목 묶음 테스트 (공법·민사법·형사법 전체, 과목별 비율) =====
+const TEST_EXCL = {sangbeop2026:1};   // 테스트 모드에서 뺀 과목
+function testSubjPicker(){
+  let groups = ["공법","민사법","형사법","모의고사"];
+  return `<div class="tsPick">${groups.map(g=>{
+    let ks = SUBJ_ORDER.filter(v=>v[2]===g && !TEST_EXCL[v[0]]);
+    let allBtn = TGRP.includes(g) ? `<button class="${S.tgrp===g?'primary':'secondary'} tsAll" onclick="toggleGrp('${g}')">${g} 전체</button>` : '';
+    return `<div class="tsRow"><b class="tsG">${g}</b><div class="subjChips">${allBtn}${ks.map(([k,n])=>`<button class="${!S.tgrp&&k===SUBJ?'primary':'secondary'}" onclick="S.tgrp=null;chooseSubject('${k}','testSetupPage')">${esc(n)}</button>`).join('')}</div></div>`;
+  }).join('')}</div>`;
+}
 const TGRP = ["공법","민사법","형사법"];
-const TGRP_DEF0 = {sangbeop2026:1};   // 기본 비율 0: 상법(기말대비용)은 상법(푸에테)와 겹침
 let grpData = {};   // 과목키 → {bank, mastered:Set}
-function grpSubjects(g){ return SUBJ_ORDER.filter(v=>v[2]===g).map(v=>v[0]); }
+function grpSubjects(g){ return SUBJ_ORDER.filter(v=>v[2]===g && !TEST_EXCL[v[0]]).map(v=>v[0]); }
 function grpWeights(g){
   S.tgrpW = S.tgrpW || {};
   if(!S.tgrpW[g]){
     let saved = null; try { saved = JSON.parse(localStorage.getItem("bsj_tgrpW_"+g)||"null"); } catch(e){}
-    S.tgrpW[g] = saved || Object.fromEntries(grpSubjects(g).map(k=>[k, TGRP_DEF0[k] ? 0 : 1]));
+    S.tgrpW[g] = Object.assign(Object.fromEntries(grpSubjects(g).map(k=>[k,1])), saved || {});
   }
   return S.tgrpW[g];
 }
@@ -3242,7 +3260,7 @@ function setupSettingsModal(){
 
 // ---------- 관리자 ----------
 async function chooseSubject(key, target){
-  leaveBankAll();
+  leaveBankAll(); S.tgrp = null;
   if(SUBJ && SUBJ !== key) subjCache[SUBJ] = { bank: allBank, stats: Object.assign({}, stats) };
   SUBJ = key;
   try { localStorage.setItem("bsj_subj", key); } catch(e){}
@@ -3473,7 +3491,7 @@ function adminPage(){
   ${S.qPopup ? qPopupView() : ''}`;
 }
 function render(){
-  if(!SUBJ && !["subjectPage","settingsPage","adminPage","bankPage","testSetupPage","wrongPage","finalPage","wrongListPage","bookmarkPage"].includes(S.screen)) S.screen = "subjectPage";
+  if(!SUBJ && !["subjectPage","settingsPage","adminPage","bankPage","testSetupPage","wrongPage","finalPage","wrongListPage","bookmarkPage"].includes(S.screen) && !(S.tgrp && ["testPlayPage","testResultPage","testHistoryPage"].includes(S.screen))) S.screen = "subjectPage";
   if(S.screen === "bankPage" && !bankAllOn){ applyBankAll(); loadAllSubjects(); }
   let fn={subjectPage,setResultPage,setReviewPage,home,bankPage,importPage,quizPage,wrongPage,finalPage,wrongListPage,bookmarkPage,setupPage,testSetupPage,testPlayPage,testResultPage,testHistoryPage,settingsPage,adminPage}[S.screen]||home;
   let prevNav = document.getElementById('tnav'), prevLeft = prevNav ? prevNav.scrollLeft : null;
