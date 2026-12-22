@@ -363,6 +363,14 @@ details{border-color:var(--line)}
 .retryRow .primary{flex:1;min-width:180px;padding:16px}
 .retryChk{display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;white-space:nowrap}
 .retryChk input{width:18px;height:18px}
+
+.tgrpBox{border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-top:8px}
+.tgrpRow{display:grid;grid-template-columns:minmax(110px,1.2fr) 2fr 44px 64px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.tgrpRow:last-child{border-bottom:none}
+.tgrpName{font-weight:600}
+.tgrpPct{color:var(--muted,#667);text-align:right;font-size:14px}
+.tgrpN{text-align:right;color:#173d2a}
+.tgrpRow input[type=range]{width:100%}
 </style>
 </head>
 <body><div id="app"></div>
@@ -1801,6 +1809,7 @@ function saveTestHistory(res){
   if(!res || !res.items || !res.items.length) return;
   let summary = { type: S.testType, total: res.total, correct: res.correctCount, wrong: res.wrongCount, unanswered: res.unansweredCount || 0,
     confused: res.confusedCount || 0, score: res.score, spent: res.totalSpentSec, minutes: S.testRunMinutes || S.testMinutes, code: S.testCodeUsed || '' };
+  if(S.testGrpRun) summary.group = S.testGrpRun;
   let items = res.items.map(it=>{ let o = { id: it.q.id, a: it.userAns, c: it.isCorr ? 1 : 0, u: it.unanswered ? 1 : 0, f: it.confused ? 1 : 0, s: it.spent }; if(it.judge) o.j = it.judge; if(it.marks) o.k = it.marks; return o; });
   S.testHist = null;
   if(currentUser){
@@ -1834,7 +1843,7 @@ function testHistoryPage(){
     h.items.map(x=>`<div class="histRow" onclick="openTestHistory('${esc(String(x.id))}')">
         <div class="histMain">
           <b>${esc(fmtDate(x.at))}</b>
-          <span class="meta">${x.recovered?'복원 · ':''}${x.type==='mcq'?'5지선다':'OX'} · ${x.total}문제${x.recovered?'':' · '+fmtSec(x.spent)}${x.code?` · 코드 ${esc(x.code)}`:''}</span>
+          <span class="meta">${x.group?`<b>${esc(x.group)} 전체</b> · `:''}${x.recovered?'복원 · ':''}${x.type==='mcq'?'5지선다':'OX'} · ${x.total}문제${x.recovered?'':' · '+fmtSec(x.spent)}${x.code?` · 코드 ${esc(x.code)}`:''}</span>
           <span class="meta">정답 ${x.correct} · 오답 ${x.wrong}${x.unanswered?` · 안 품 ${x.unanswered}`:''}${x.confused?` · 헷갈림 ${x.confused}`:''}</span>
         </div>
         <b class="histScore">${x.score}점</b>
@@ -1858,6 +1867,10 @@ async function openTestHistory(id){
   } catch(e){ alert('기록을 불러오지 못했어요: ' + e.message); return; }
   if(!rec){ alert('기록을 찾을 수 없습니다.'); return; }
   let byId = new Map(bank.map(q=>[q.id, q]));
+  if(rec.group && TGRP.includes(rec.group)){
+    if(!(await ensureGrpLoaded(rec.group))) return;
+    grpSubjects(rec.group).forEach(k => (grpData[k] ? grpData[k].bank : []).forEach(q => { if(!byId.has(q.id)) byId.set(q.id, q); }));
+  }
   let items = [], missing = 0;
   (rec.items||[]).forEach((x, i)=>{
     let q = byId.get(x.id);
@@ -2915,8 +2928,11 @@ function testSetupPage(){
       <p>선택한 범위에서 무작위로 출제됩니다. 정답·해설 없이 끝까지 푼 뒤 한꺼번에 채점합니다.</p>
       <button class="secondary" style="margin-top:10px;padding:10px 14px" onclick="go('testHistoryPage')">지난 테스트 이력 보기</button>
     </section>
-    <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testSetupPage')}</div></section>
-    <section class="section">
+    <section class="section"><b>과목</b><div style="margin-top:8px">${subjChips('testSetupPage')}</div>
+      <div style="margin-top:12px"><b>과목 묶음</b> <small class="meta">(여러 과목을 섞어 출제)</small></div>
+      <div class="subjChips" style="margin-top:8px">${TGRP.map(g=>`<button class="${S.tgrp===g?'primary':'secondary'}" onclick="toggleGrp('${g}')">${g} 전체</button>`).join('')}</div>
+    </section>
+    ${S.tgrp ? `<section class="section">${grpSetupHtml()}</section>${bottom()}` : `<section class="section">
       ${hasMcq() ? `<b>1. 문제 유형</b>
       <div class="segmentedControl">
         <button class="${S.testType==='ox'?'active':''}" onclick="S.testType='ox';S.testSel=newSel();render()">OX형</button>
@@ -2965,9 +2981,10 @@ function testSetupPage(){
       <button id="tcBtn" class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startTestExam()">테스트 시작 (${fixed ? cnt : val}문제 / ${fixed ? fixed.minutes : S.testMinutes}분)</button>
       ` : `<div class="empty" style="padding:30px 10px">출제 범위를 선택하세요.</div>`}
     </section>
-    ${bottom()}`;
+    ${bottom()}`}`;
 }
 function startTestExam(){
+  S.testGrpRun = null;
   let list = testList();
   if(!list.length){ alert("선택하신 조건에 해당하는 문제가 없습니다."); return; }
   let code = String(S.testCode||'').trim();
@@ -2977,6 +2994,112 @@ function startTestExam(){
   if(fixed) ordered = [...list].sort((a,b)=> ((a.meta||{}).examOrder||0) - ((b.meta||{}).examOrder||0) || (parseInt((a.meta||{}).qno,10)||0) - (parseInt((b.meta||{}).qno,10)||0));
   S.testRunMinutes = fixed ? fixed.minutes : S.testMinutes;
   S.elim = {}; S.testQueue = fixed ? ordered : ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
+  S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {}; S.testConfused = {}; S.testVisited = {};
+  S.testTimeLeft = S.testRunMinutes * 60;
+  S.testCurrentEnterTime = Date.now();
+  S.testResultData = null;
+  S.screen = "testPlayPage";
+  render();
+  startTestTimer();
+}
+
+// ===== 과목 묶음 테스트 (공법·민사법·형사법 전체, 과목별 비율) =====
+const TGRP = ["공법","민사법","형사법"];
+const TGRP_DEF0 = {sangbeop2026:1};   // 기본 비율 0: 상법(기말대비용)은 상법(푸에테)와 겹침
+let grpData = {};   // 과목키 → {bank, mastered:Set}
+function grpSubjects(g){ return SUBJ_ORDER.filter(v=>v[2]===g).map(v=>v[0]); }
+function grpWeights(g){
+  S.tgrpW = S.tgrpW || {};
+  if(!S.tgrpW[g]){
+    let saved = null; try { saved = JSON.parse(localStorage.getItem("bsj_tgrpW_"+g)||"null"); } catch(e){}
+    S.tgrpW[g] = saved || Object.fromEntries(grpSubjects(g).map(k=>[k, TGRP_DEF0[k] ? 0 : 1]));
+  }
+  return S.tgrpW[g];
+}
+function setGrpWeight(g, k, v){ grpWeights(g)[k] = Math.max(0, Math.min(10, v|0)); try { localStorage.setItem("bsj_tgrpW_"+g, JSON.stringify(S.tgrpW[g])); } catch(e){} render(); }
+async function ensureGrpLoaded(g){
+  let need = grpSubjects(g).filter(k => !grpData[k]);
+  if(!need.length) return true;
+  S.tgrpLoading = true; render();
+  try {
+    for(const k of need){
+      if(k === SUBJ && loaded){ grpData[k] = {bank: allBank, mastered: new Set(masteredSet)}; continue; }
+      const mem = bankMem[k];
+      const d = await api('/api/bootstrap?subj=' + encodeURIComponent(k) + (mem ? '&have=' + encodeURIComponent(mem.ver) : ''));
+      let raw = d.bankSame && mem ? mem.bank : (d.bank || []);
+      if(d.bankVer && !d.bankSame) bankMem[k] = {ver: d.bankVer, bank: raw};
+      grpData[k] = {bank: raw.filter(ownOf(k)).map(prepQ), mastered: new Set(d.mastered || [])};
+      Object.entries(d.stats || {}).forEach(([id, st]) => { if(!stats[id]) stats[id] = st; });
+    }
+  } catch(e){ alert("과목 문제를 불러오지 못했어요: " + e.message); S.tgrpLoading = false; render(); return false; }
+  S.tgrpLoading = false; render(); return true;
+}
+function grpPool(k){
+  let d = grpData[k]; if(!d) return [];
+  return d.bank.filter(q => q.type === "ox" && !(q.meta && (q.meta.hidden || q.meta.dupOf)) && !d.mastered.has(q.id));
+}
+// 비율대로 문제 수 배분 (과목 문제가 모자라면 남는 수를 다른 과목에 넘김)
+function grpAlloc(g, total){
+  let w = grpWeights(g), ks = grpSubjects(g).filter(k => (w[k]||0) > 0 && grpPool(k).length);
+  let cap = Object.fromEntries(ks.map(k=>[k, grpPool(k).length])), n = Object.fromEntries(ks.map(k=>[k,0]));
+  total = Math.min(total, ks.reduce((a,k)=>a+cap[k],0));
+  let left = total, act = ks.slice();
+  while(left > 0 && act.length){
+    let sw = act.reduce((a,k)=>a+w[k],0), give = {}, used = 0;
+    act.forEach(k=>{ give[k] = Math.floor(left * w[k] / sw); });
+    let rem = left - act.reduce((a,k)=>a+give[k],0);
+    act.slice().sort((a,b)=> (left*w[b]/sw - give[b]) - (left*w[a]/sw - give[a])).forEach(k=>{ if(rem>0){ give[k]++; rem--; } });
+    act.forEach(k=>{ let t = Math.min(give[k], cap[k]-n[k]); n[k]+=t; used+=t; });
+    left -= used;
+    act = act.filter(k => n[k] < cap[k]);
+    if(!used) break;
+  }
+  return n;
+}
+function grpSetupHtml(){
+  let g = S.tgrp;
+  if(S.tgrpLoading || grpSubjects(g).some(k=>!grpData[k])) return `<div class="empty" style="padding:30px 10px">${esc(g)} 과목 문제를 불러오는 중…</div>`;
+  let w = grpWeights(g), ks = grpSubjects(g);
+  let maxCnt = ks.reduce((a,k)=>a + ((w[k]||0)>0 ? grpPool(k).length : 0), 0);
+  let want = Math.min(S.testLimit || 20, maxCnt);
+  let n = grpAlloc(g, want), sumW = ks.reduce((a,k)=>a+(w[k]||0),0);
+  let rows = ks.map(k=>`<div class="tgrpRow">
+      <span class="tgrpName">${esc(subjName(k))}<small class="meta"> ${grpPool(k).length}문제</small></span>
+      <input type="range" min="0" max="10" step="1" value="${w[k]||0}" onchange="setGrpWeight('${g}','${k}',parseInt(this.value,10))">
+      <span class="tgrpPct">${sumW ? Math.round((w[k]||0)*100/sumW) : 0}%</span>
+      <b class="tgrpN">${n[k]||0}문제</b>
+    </div>`).join('');
+  return `
+    <div style="margin-top:6px"><b>1. 과목별 비율</b> <small class="meta">(0 = 제외 · OX형 · 완벽이해 문제 제외)</small></div>
+    <div class="tgrpBox">${rows}</div>
+    <div class="notice ${maxCnt?'good':''}" style="margin-top:6px">출제 가능한 문제: <b>${maxCnt}</b>개</div>
+    ${maxCnt ? `
+    <div style="margin-top:22px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>2. 문제 수</b><b style="color:#173d2a;font-size:18px">${want}문제</b></div>
+      <div class="rangeWrap"><input type="range" min="5" max="${Math.min(200, maxCnt)}" step="5" value="${want}" onchange="S.testLimit=parseInt(this.value,10);render()"></div>
+    </div>
+    <div style="margin-top:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>3. 시험 제한 시간 (5분 단위)</b><b id="tmLabel" style="color:#c02b2b;font-size:18px">${S.testMinutes}분</b></div>
+      <div class="rangeWrap"><input type="range" min="5" max="180" step="5" value="${S.testMinutes}" oninput="S.testMinutes=parseInt(this.value,10);document.getElementById('tmLabel').innerText=this.value+'분'"></div>
+    </div>
+    <button class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startGrpTest()">${esc(g)} 전체 테스트 시작 (${want}문제)</button>` : `<div class="empty" style="padding:30px 10px">비율을 1 이상으로 올린 과목이 없습니다.</div>`}`;
+}
+async function toggleGrp(g){
+  S.tgrp = S.tgrp === g ? null : g;
+  render();
+  if(S.tgrp) await ensureGrpLoaded(g);
+}
+function startGrpTest(){
+  let g = S.tgrp; if(!g) return;
+  let ks = grpSubjects(g), w = grpWeights(g);
+  let maxCnt = ks.reduce((a,k)=>a + ((w[k]||0)>0 ? grpPool(k).length : 0), 0);
+  let n = grpAlloc(g, Math.min(S.testLimit || 20, maxCnt));
+  let picked = [];
+  ks.forEach(k=>{ if(n[k]) picked = picked.concat(shuffleArray(grpPool(k).slice()).slice(0, n[k])); });
+  if(!picked.length){ alert("출제할 문제가 없습니다."); return; }
+  S.testType = "ox"; S.testCodeUsed = ""; S.testGrpRun = g;
+  S.testRunMinutes = S.testMinutes;
+  S.elim = {}; S.testQueue = shuffleArray(picked);
   S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {}; S.testConfused = {}; S.testVisited = {};
   S.testTimeLeft = S.testRunMinutes * 60;
   S.testCurrentEnterTime = Date.now();
