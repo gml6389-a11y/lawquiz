@@ -87,6 +87,7 @@ async function initDb() {
   await q(`CREATE INDEX IF NOT EXISTS questions_app_idx ON questions (app)`);
   await q(`CREATE TABLE IF NOT EXISTS user_daily_subj (username TEXT, day TEXT, subj TEXT, attempts INTEGER DEFAULT 0, correct INTEGER DEFAULT 0, PRIMARY KEY (username, day, subj))`);
   // 실전 테스트 결과 이력(계정별)
+  await q(`CREATE TABLE IF NOT EXISTS test_codes (code TEXT PRIMARY KEY, created_by TEXT, created_at TEXT, config TEXT)`);
   await q(`CREATE TABLE IF NOT EXISTS user_test_history (id SERIAL PRIMARY KEY, username TEXT, subj TEXT, created_at TEXT, summary TEXT, data TEXT)`);
   await q(`CREATE INDEX IF NOT EXISTS user_test_history_idx ON user_test_history (username, subj)`);
   console.log('Postgres 연결 및 테이블 준비 완료');
@@ -594,6 +595,30 @@ app.post('/api/stats', requireAuth, wrap(async (req, res) => {
       [username, JSON.stringify(settings)]);
   }
   res.json({ success: true });
+}));
+
+// 테스트 공유 코드: 한 사람이 만든 테스트 설정(문제 목록·시간)을 코드로 저장, 다른 사람이 코드로 같은 테스트 시작
+app.post('/api/testcode', requireAuth, wrap(async (req, res) => {
+  const c = (req.body || {}).config || {};
+  const ids = Array.isArray(c.ids) ? c.ids.map(String).slice(0, 500) : [];
+  if (!ids.length) return res.status(400).json({ error: '문제 목록이 비었습니다' });
+  const config = { ids, minutes: Math.max(1, Math.min(300, parseInt(c.minutes, 10) || 30)),
+    subj: SUBJ_KEYS.has(String(c.subj || '')) ? String(c.subj) : null,
+    group: ['공법', '민사법', '형사법'].includes(c.group) ? c.group : null,
+    type: c.type === 'mcq' ? 'mcq' : 'ox', label: String(c.label || '').slice(0, 80) };
+  for (let i = 0; i < 20; i++) {
+    const code = String(crypto.randomInt(100000, 1000000));
+    const r = await q(`INSERT INTO test_codes (code, created_by, created_at, config) VALUES ($1, $2, $3, $4) ON CONFLICT (code) DO NOTHING`,
+      [code, req.user, new Date().toISOString(), JSON.stringify(config)]);
+    if (r.rowCount) return res.json({ success: true, code });
+  }
+  res.status(500).json({ error: '코드를 만들지 못했습니다' });
+}));
+app.get('/api/testcode/:code', requireAuth, wrap(async (req, res) => {
+  const r = await q(`SELECT created_by, created_at, config FROM test_codes WHERE code = $1`, [String(req.params.code || '').trim()]);
+  if (!r.rows[0]) return res.status(404).json({ error: '없는 코드입니다' });
+  let config = {}; try { config = JSON.parse(r.rows[0].config); } catch (e) {}
+  res.json({ success: true, config, by: r.rows[0].created_by, at: r.rows[0].created_at });
 }));
 
 // 5-1. 설정 저장 (오답 졸업 기준 등)

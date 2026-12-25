@@ -380,6 +380,12 @@ details{border-color:var(--line)}
 .tsG{flex:none;width:64px;padding-top:9px}
 .tsRow .subjChips{flex:1}
 .tsAll{font-weight:700}
+
+.shareBox,.codeEntry{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.shareBox button{margin:0}
+.shareCode{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.shareCode button{flex:none;padding:10px 14px}
+.codeBig{font-size:26px;font-weight:800;letter-spacing:4px;color:#173d2a;margin-right:6px}
 </style>
 </head>
 <body><div id="app"></div>
@@ -2032,7 +2038,7 @@ function selOf(target){ return target === "test" ? S.testSel : target === "wrong
 // 목차·회차 선택기의 대상 문제 (setup: 단원별 풀기 / test: 테스트 / wrong: 오답노트)
 function pickerBase(target, qtype){
   let base = target === "wrong" ? poolBase() : bank;
-  base = base.filter(q => (qtype === "all" || q.type === qtype) && (target === "test" && testCodeOn() || notMastered(q)));
+  base = base.filter(q => (qtype === "all" || q.type === qtype) && (target === "test" && false || notMastered(q)));
   if(target === "setup") base = base.filter(unitSrcOk);
   return base;
 }
@@ -2927,6 +2933,7 @@ function testSetupPage(){
   if(S.tgrp || !SUBJ || TEST_EXCL[SUBJ]) return topBar("실전 테스트 설정", "home") + `
     <section class="title"><h1>실전 테스트</h1><p>${S.tgrp ? '과목별로 정한 문제 수만큼 섞어 무작위로 출제합니다.' : '분야 전체 또는 과목을 고르세요.'}</p>
       <button class="secondary" style="margin-top:10px;padding:10px 14px" onclick="go('testHistoryPage')">지난 테스트 이력 보기</button></section>
+    <section class="section">${codeEntryHtml()}</section>
     <section class="section">${testSubjPicker()}</section>
     ${S.tgrp ? `<section class="section">${grpSetupHtml()}</section>` : ''}
     ${bottom()}`;
@@ -2944,6 +2951,7 @@ function testSetupPage(){
       <p>선택한 범위에서 무작위로 출제됩니다. 정답·해설 없이 끝까지 푼 뒤 한꺼번에 채점합니다.</p>
       <button class="secondary" style="margin-top:10px;padding:10px 14px" onclick="go('testHistoryPage')">지난 테스트 이력 보기</button>
     </section>
+    <section class="section">${codeEntryHtml()}</section>
     <section class="section">${testSubjPicker()}</section>
     <section class="section">
       ${hasMcq() ? `<b>1. 문제 유형</b>
@@ -2982,38 +2990,89 @@ function testSetupPage(){
           <input type="range" min="5" max="120" step="5" value="${S.testMinutes}" oninput="S.testMinutes=parseInt(this.value,10);document.getElementById('tmLabel').innerText=this.value+'분';document.getElementById('tcBtn').innerText='테스트 시작 ('+S.testLimit+'문제 / '+S.testMinutes+'분)'">
         </div>
       </div>`}
-      <div style="margin-top:18px">
-        <b>5. 같이 풀기 코드 <small class="meta">(선택)</small></b>
-        <div class="meta" style="margin:4px 0 8px">친구와 같은 범위·같은 코드로 시작하면 같은 문제가 같은 순서로 나옵니다. 문제 수가 다르면 앞쪽 문제가 겹칩니다. 코드를 넣으면 완벽이해 문제도 포함됩니다.</div>
-        <div style="display:flex;gap:8px">
-          <input id="tcCode" inputmode="numeric" maxlength="8" placeholder="코드 없음 = 무작위" value="${esc(S.testCode||'')}" oninput="S.testCode=this.value.trim()" style="flex:1;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">
-          <button class="secondary" style="white-space:nowrap;flex:none;padding:0 14px" onclick="S.testCode=String(1000+Math.floor(Math.random()*9000));render()">코드 만들기</button>
-          ${S.testCode?`<button class="secondary" style="white-space:nowrap;flex:none;padding:0 12px" onclick="S.testCode='';render()">지우기</button>`:''}
-        </div>
-      </div>
+      ${shareBoxHtml()}
       <button id="tcBtn" class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startTestExam()">테스트 시작 (${fixed ? cnt : val}문제 / ${fixed ? fixed.minutes : S.testMinutes}분)</button>
       ` : `<div class="empty" style="padding:30px 10px">출제 범위를 선택하세요.</div>`}
     </section>
     ${bottom()}`;
 }
-function startTestExam(){
-  S.testGrpRun = null;
+function buildSubjQueue(){
   let list = testList();
-  if(!list.length){ alert("선택하신 조건에 해당하는 문제가 없습니다."); return; }
-  let code = String(S.testCode||'').trim();
-  let ordered = code ? seededShuffle([...list].sort((a,b)=>String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0), code+'|'+SUBJ+'|'+S.testType) : shuffleArray(list);
-  S.testCodeUsed = code;
+  if(!list.length) return null;
   let fixed = mockFixed();
-  if(fixed) ordered = [...list].sort((a,b)=> ((a.meta||{}).examOrder||0) - ((b.meta||{}).examOrder||0) || (parseInt((a.meta||{}).qno,10)||0) - (parseInt((b.meta||{}).qno,10)||0));
-  S.testRunMinutes = fixed ? fixed.minutes : S.testMinutes;
-  S.elim = {}; S.testQueue = fixed ? ordered : ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
+  let ordered = fixed ? [...list].sort((a,b)=> ((a.meta||{}).examOrder||0) - ((b.meta||{}).examOrder||0) || (parseInt((a.meta||{}).qno,10)||0) - (parseInt((b.meta||{}).qno,10)||0)) : shuffleArray(list);
+  let queue = fixed ? ordered : ordered.slice(0, Math.min(S.testLimit || list.length, ordered.length));
+  return { queue, minutes: fixed ? fixed.minutes : S.testMinutes, subj: SUBJ, group: null, type: S.testType, label: subjName(SUBJ) };
+}
+function runTestQueue(t, code){
+  S.testGrpRun = t.group || null; S.testType = t.type || "ox"; S.testCodeUsed = code || "";
+  S.testRunMinutes = t.minutes;
+  S.elim = {}; S.testQueue = t.queue;
   S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {}; S.testConfused = {}; S.testVisited = {};
   S.testTimeLeft = S.testRunMinutes * 60;
   S.testCurrentEnterTime = Date.now();
-  S.testResultData = null;
+  S.testResultData = null; S.shareMade = null;
   S.screen = "testPlayPage";
   render();
   startTestTimer();
+}
+function startTestExam(){
+  let t = buildSubjQueue();
+  if(!t){ alert("선택하신 조건에 해당하는 문제가 없습니다."); return; }
+  runTestQueue(t);
+}
+// ===== 테스트 공유 코드 =====
+function shareBoxHtml(){
+  let m = S.shareMade;
+  return `<div class="shareBox">
+    <b>같이 풀기 코드 만들기</b> <small class="meta">(선택)</small>
+    <div class="meta" style="margin:4px 0 8px">지금 설정으로 문제를 뽑아 6자리 코드를 만듭니다. 친구가 그 코드를 넣으면 같은 문제·같은 순서·같은 시간으로 시작해요.</div>
+    ${m ? `<div class="shareCode"><span class="codeBig">${esc(m.code)}</span>
+        <button class="secondary" onclick="copyShareCode()">복사</button>
+        <button class="primary" onclick="runTestQueue(S.shareMade.t, S.shareMade.code)">이 문제로 시작</button></div>
+      <div class="meta" style="margin-top:6px">${esc(m.t.label)} · ${m.t.queue.length}문제 · ${m.t.minutes}분 · 설정을 바꿨다면 코드를 다시 만드세요</div>`
+    : `<button class="secondary" onclick="makeShareCode()">공유 코드 만들기</button>`}
+  </div>`;
+}
+async function makeShareCode(){
+  let t = S.tgrp ? buildGrpQueue() : buildSubjQueue();
+  if(!t || !t.queue.length){ alert("출제할 문제가 없습니다."); return; }
+  try {
+    let r = await api('/api/testcode', {method:'POST', body: JSON.stringify({config: {ids: t.queue.map(q=>q.id), minutes: t.minutes, subj: t.subj, group: t.group, type: t.type, label: t.label}})});
+    S.shareMade = {code: r.code, t}; render();
+  } catch(e){ alert("코드를 만들지 못했어요: " + e.message); }
+}
+function copyShareCode(){
+  let c = S.shareMade && S.shareMade.code; if(!c) return;
+  try { navigator.clipboard.writeText(c); alert("코드 " + c + " 복사됨"); } catch(e){ prompt("코드", c); }
+}
+function codeEntryHtml(){
+  return `<div class="codeEntry"><b>받은 코드로 시작</b>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <input id="joinCode" inputmode="numeric" maxlength="6" placeholder="6자리 코드" style="flex:1;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px" onkeydown="if(event.key==='Enter')startByCode()">
+      <button class="primary" style="flex:none;padding:0 18px" onclick="startByCode()">시작</button>
+    </div></div>`;
+}
+async function startByCode(){
+  let el = document.getElementById('joinCode'); let code = String(el && el.value || '').trim();
+  if(!/^\d{6}$/.test(code)){ alert("6자리 숫자 코드를 넣어 주세요."); return; }
+  let r;
+  try { r = await api('/api/testcode/' + code); } catch(e){ alert("코드를 찾지 못했어요: " + e.message); return; }
+  let c = r.config || {}, pool = [];
+  if(c.group){
+    S.tgrp = c.group; render();
+    if(!(await ensureGrpLoaded(c.group))) return;
+    grpSubjects(c.group).forEach(k => { if(grpData[k]) pool = pool.concat(grpData[k].bank); });
+  } else if(c.subj){
+    if(SUBJ !== c.subj || !loaded) await chooseSubject(c.subj, 'testSetupPage');
+    pool = allBank;
+  }
+  let byId = new Map(pool.map(q=>[q.id,q]));
+  let queue = (c.ids || []).map(id => byId.get(id)).filter(Boolean);
+  if(!queue.length){ alert("이 코드의 문제를 찾지 못했어요."); return; }
+  let miss = (c.ids || []).length - queue.length;
+  if(!confirm(`${c.label || ''} · ${queue.length}문제 · ${c.minutes}분 테스트를 시작할까요?${miss ? `\n(삭제된 문제 ${miss}개 제외)` : ''}`)) return;
+  runTestQueue({queue, minutes: c.minutes, subj: c.subj, group: c.group, type: c.type, label: c.label}, code);
 }
 
 // ===== 과목 묶음 테스트 (공법·민사법·형사법 전체, 과목별 비율) =====
@@ -3106,29 +3165,25 @@ function grpSetupHtml(){
       <div style="display:flex;justify-content:space-between;align-items:center"><b>2. 시험 제한 시간 (5분 단위)</b><b id="tmLabel" style="color:#c02b2b;font-size:18px">${S.testMinutes}분</b></div>
       <div class="rangeWrap"><input type="range" min="5" max="180" step="5" value="${S.testMinutes}" oninput="S.testMinutes=parseInt(this.value,10);document.getElementById('tmLabel').innerText=this.value+'분'"></div>
     </div>
+    <div style="margin-top:18px">${shareBoxHtml()}</div>
     <button class="primary full" style="padding:16px;font-size:16px;margin-top:24px" onclick="startGrpTest()">${esc(g)} 전체 테스트 시작 (${total}문제)</button>` : `<div class="empty" style="padding:30px 10px">문제 수를 1 이상으로 정한 과목이 없습니다.</div>`}`;
 }
 async function toggleGrp(g){
+  S.shareMade = null;
   S.tgrp = S.tgrp === g ? null : g;
   render();
   if(S.tgrp) await ensureGrpLoaded(g);
 }
-function startGrpTest(){
-  let g = S.tgrp; if(!g) return;
-  let ks = grpSubjects(g), n = grpCounts(g);
-  let picked = [];
+function buildGrpQueue(){
+  let g = S.tgrp; if(!g) return null;
+  let ks = grpSubjects(g), n = grpCounts(g), picked = [];
   ks.forEach(k=>{ if(n[k]>0) picked = picked.concat(shuffleArray(grpPool(k).slice()).slice(0, n[k])); });
-  if(!picked.length){ alert("출제할 문제가 없습니다."); return; }
-  S.testType = "ox"; S.testCodeUsed = ""; S.testGrpRun = g;
-  S.testRunMinutes = S.testMinutes;
-  S.elim = {}; S.testQueue = shuffleArray(picked);
-  S.testQi = 0; S.testAnswers = {}; S.testTimeSpent = {}; S.testConfused = {}; S.testVisited = {};
-  S.testTimeLeft = S.testRunMinutes * 60;
-  S.testCurrentEnterTime = Date.now();
-  S.testResultData = null;
-  S.screen = "testPlayPage";
-  render();
-  startTestTimer();
+  return { queue: shuffleArray(picked), minutes: S.testMinutes, subj: null, group: g, type: "ox", label: g + " 전체" };
+}
+function startGrpTest(){
+  let t = buildGrpQueue();
+  if(!t || !t.queue.length){ alert("출제할 문제가 없습니다."); return; }
+  runTestQueue(t);
 }
 
 // ===== v5: 아이콘(SVG)·탭 =====
@@ -3264,7 +3319,7 @@ function setupSettingsModal(){
 
 // ---------- 관리자 ----------
 async function chooseSubject(key, target){
-  leaveBankAll(); S.tgrp = null;
+  leaveBankAll(); S.tgrp = null; S.shareMade = null;
   if(SUBJ && SUBJ !== key) subjCache[SUBJ] = { bank: allBank, stats: Object.assign({}, stats) };
   SUBJ = key;
   try { localStorage.setItem("bsj_subj", key); } catch(e){}
