@@ -688,6 +688,16 @@ app.post('/api/mastered', requireAuth, wrap(async (req, res) => {
   }
   res.json({ success: true });
 }));
+// 6-2b. 완벽이해 여러 문제 한 번에 추가 (테스트 결과에서 체크 후 저장)
+app.post('/api/mastered/bulk', requireAuth, wrap(async (req, res) => {
+  const ids = Array.isArray((req.body || {}).ids) ? req.body.ids.slice(0, 1000).map(String) : [];
+  let n = 0;
+  for (const id of ids) for (const qid of withPartners(id)) {
+    const r = await q(`INSERT INTO user_mastered (username, question_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [req.user, qid]);
+    n += r.rowCount || 0;
+  }
+  res.json({ success: true, added: n });
+}));
 
 // 6-3. 실전 테스트 이력
 app.get('/api/testhistory', requireAuth, wrap(async (req, res) => {

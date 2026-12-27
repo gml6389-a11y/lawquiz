@@ -95,6 +95,10 @@ details{border:1px solid #e1e5e3;border-radius:12px;padding:10px 12px;margin-top
 .badge.good{background:#e3f4e8;color:#1f5f33}
 .resHead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:24px 0 10px}
 .resFilters{display:flex;gap:6px;margin-left:auto}
+.mSelBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}.mSelBar .meta{font-size:12px}
+.mSelBar.on{position:sticky;top:0;z-index:5;background:#eef5f0;border:1px solid #cfe3d6;border-radius:12px;padding:8px 10px}.mSelBar.on b{margin-right:auto}
+.mChk{flex:none;width:24px;height:24px;border:2px solid #9aa8a0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:15px;cursor:pointer;background:#fff}
+.mChk.on{background:#245c35;border-color:#245c35}.mChk.done{background:#dfe9e2;border-color:#dfe9e2;color:#245c35;cursor:default}
 .resFilters select{border:1px solid #d5dad7;border-radius:9px;padding:7px 9px;background:#fff;font-size:13px}
 .resItem{border:1px solid #e1e5e3;border-radius:12px;margin-bottom:8px;background:#fff;overflow:hidden}
 .resItem.wrongItem{border-left:4px solid #d94848}.resItem.rightItem{border-left:4px solid #2f8a4c}
@@ -959,6 +963,36 @@ function moveTestQ(delta){
   render();
 }
 
+// 테스트 결과: 체크해서 완벽이해 한 번에 추가
+function mSelRefresh(){
+  let box = document.getElementById("testResultList"); if(box) box.innerHTML = renderTestResultItems();
+  let bar = document.getElementById("mSelBar"); if(bar) bar.outerHTML = mSelBarHtml();
+}
+function mSelStart(){ if(!requireLogin("완벽이해")) return; S.mSel = new Set(); S.testResOpen = {}; render(); }
+function mSelCancel(){ S.mSel = null; render(); }
+function mSelToggle(id){ if(!S.mSel || isMastered(id)) return; S.mSel.has(id) ? S.mSel.delete(id) : S.mSel.add(id); mSelRefresh(); }
+function mSelVisible(){ return testResultVisible().map(it=>it.q.id).filter(id=>!isMastered(id)); }
+function mSelAll(){ let v = mSelVisible(); let all = v.length && v.every(id=>S.mSel.has(id)); v.forEach(id=> all ? S.mSel.delete(id) : S.mSel.add(id)); mSelRefresh(); }
+async function mSelSave(){
+  let ids = [...(S.mSel||[])].filter(id=>!isMastered(id));
+  if(!ids.length){ alert("체크한 문제가 없어요."); return; }
+  try{
+    await api('/api/mastered/bulk', { method:'POST', body: JSON.stringify({ ids }) });
+  }catch(e){ alert("저장하지 못했어요: " + (e.message||e)); return; }
+  setMastered([...mastered, ...ids]);
+  Object.values(grpData).forEach(d => ids.forEach(id => d.mastered.add(id)));
+  S.mSel = null;
+  alert(`${ids.length}문제를 완벽이해에 추가했어요.`);
+  render();
+}
+function mSelBarHtml(){
+  if(!S.mSel) return `<div id="mSelBar" class="mSelBar"><button class="secondary" onclick="mSelStart()">✓ 완벽이해 추가</button><span class="meta">체크해서 여러 문제를 한 번에 추가</span></div>`;
+  let v = mSelVisible(), all = v.length && v.every(id=>S.mSel.has(id));
+  return `<div id="mSelBar" class="mSelBar on"><b>${S.mSel.size}개 선택</b>
+    <button class="secondary" onclick="mSelAll()">${all?'보이는 문제 선택 해제':'보이는 문제 전체 선택'}</button>
+    <button class="secondary" onclick="mSelCancel()">취소</button>
+    <button class="primary" onclick="mSelSave()">저장</button></div>`;
+}
 function setTestResultFilter(key, val){
   S[key] = val;
   let box = document.getElementById("testResultList");
@@ -969,6 +1003,7 @@ function setTestResultFilter(key, val){
 function testResultPage(){
   let res = S.testResultData;
   if(!res || !res.items) return home();
+  if(S.mSelFor !== res){ S.mSel = null; S.mSelFor = res; }
 
   let spentMin = Math.floor(res.totalSpentSec / 60);
   let spentSec = res.totalSpentSec % 60;
@@ -1008,6 +1043,7 @@ function testResultPage(){
           </select>
         </div>
       </div>
+      ${mSelBarHtml()}
       <div id="testResultList">${renderTestResultItems()}</div>
 
       <button class="secondary full" style="margin-top:24px;padding:16px" onclick="go('testSetupPage')">다른 모의고사 응시하기</button>
@@ -1958,14 +1994,17 @@ function retryTestWrong(){
   if(!list.length){ alert(S.retryConfused ? '틀리거나 헷갈림 표시한 문제가 없습니다.' : '틀린 문제가 없습니다.'); return; }
   startListQuiz(list, `테스트 ${S.retryConfused ? '오답+헷갈림' : '오답'} 다시 풀기`, 'testResultPage');
 }
-function renderTestResultItems(){
+function testResultVisible(){
   let res = S.testResultData;
-  let list = res.items.filter(it =>
+  return res.items.filter(it =>
     S.testResultView === "correct" ? it.isCorr :
     S.testResultView === "wrong" ? (!it.isCorr && !it.unanswered) :
     S.testResultView === "unanswered" ? it.unanswered :
     S.testResultView === "confused" ? it.confused : true
   );
+}
+function renderTestResultItems(){
+  let list = testResultVisible();
   if(S.testResultSort === "time") list = [...list].sort((a,b)=> b.spent - a.spent || a.idx - b.idx);
   else list = [...list].sort((a,b)=> a.idx - b.idx);
   if(!list.length){
@@ -1985,7 +2024,8 @@ function renderTestResultItems(){
     let editing = S.editingId === q.id;
     let bk = bookmarks.includes(q.id);
     return `<details class="resItem ${it.isCorr?'rightItem':'wrongItem'}" ${(editing || (S.testResOpen||{})[q.id])?'open':''} ontoggle="testResOpen('${esc(q.id)}', this.open)">
-      <summary>
+      <summary ${S.mSel && !isMastered(q.id) ? `onclick="event.preventDefault();mSelToggle('${esc(q.id)}')"` : ''}>
+        ${S.mSel ? (isMastered(q.id) ? `<span class="mChk done" title="이미 완벽이해" onclick="event.preventDefault();event.stopPropagation()">✓</span>` : `<span class="mChk ${S.mSel.has(q.id)?'on':''}" role="checkbox" aria-checked="${S.mSel.has(q.id)}" onclick="event.preventDefault();event.stopPropagation();mSelToggle('${esc(q.id)}')">${S.mSel.has(q.id)?'✓':''}</span>`) : ''}
         <span class="num">${it.idx}번</span>
         <span class="badge ${it.isCorr?'good':(it.unanswered?'gray':'red')}">${it.isCorr?'정답':(it.unanswered?'안 품':'오답')}</span>
         ${it.confused?'<span class="badge warn">헷갈림</span>':''}${judgeBadge(it)}
