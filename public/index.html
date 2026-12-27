@@ -97,6 +97,7 @@ details{border:1px solid #e1e5e3;border-radius:12px;padding:10px 12px;margin-top
 .resFilters{display:flex;gap:6px;margin-left:auto}
 .mSelBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}.mSelBar .meta{font-size:12px}
 .mSelBar.on{position:sticky;top:0;z-index:5;background:#eef5f0;border:1px solid #cfe3d6;border-radius:12px;padding:8px 10px}.mSelBar.on b{margin-right:auto}
+.mPlus{color:#245c35;font-weight:700}
 .mChk{flex:none;width:24px;height:24px;border:2px solid #9aa8a0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:15px;cursor:pointer;background:#fff}
 .mChk.on{background:#245c35;border-color:#245c35}.mChk.done{background:#dfe9e2;border-color:#dfe9e2;color:#245c35;cursor:default}
 .resFilters select{border:1px solid #d5dad7;border-radius:9px;padding:7px 9px;background:#fff;font-size:13px}
@@ -2405,8 +2406,13 @@ function renderUnitPicker(target, qtype){
   let showProg = target !== "wrong", solvedBy = {};
   if(showProg) base.forEach(q => { if(!(st(q.id).attempts > 0)) return; let p = (q.categoryPath && q.categoryPath.length) ? q.categoryPath : ["기본단원"];
     for(let i=1;i<=p.length;i++){ let k = p.slice(0,i).join(" > "); solvedBy[k] = (solvedBy[k]||0) + 1; } });
-  let prog = node => { if(!showProg) return `${node.count}문제`; let d = solvedBy[leafKey(node.path)]||0;
-    return `${d}/${node.count} · ${Math.round(d/(node.count||1)*100)}%`; };
+  // 완벽이해로 빠진 문제 수(단원별) — 'n/전체(+완벽이해)'로 표시
+  let mBy = {};
+  if(showProg) bank.forEach(q => { if(!isMastered(q.id) || !(qtype === "all" || q.type === qtype) || (target === "setup" && !unitSrcOk(q))) return;
+    let p = (q.categoryPath && q.categoryPath.length) ? q.categoryPath : ["기본단원"];
+    for(let i=1;i<=p.length;i++){ let k = p.slice(0,i).join(" > "); mBy[k] = (mBy[k]||0) + 1; } });
+  let prog = node => { if(!showProg) return `${node.count}문제`; let k = leafKey(node.path), d = solvedBy[k]||0, m = mBy[k]||0;
+    return `${d}/${node.count}${m?`<span class="mPlus" title="완벽이해 ${m}문제(풀이 대상에서 빠짐)">(+${m})</span>`:''} · ${Math.round(d/(node.count||1)*100)}%`; };
   let nodeState = node => {
     let keys = leavesUnder(target, qtype, leafKey(node.path));
     let on = keys.filter(k => selected.has(k)).length;
