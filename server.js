@@ -158,6 +158,7 @@ async function seedAll() {
   }
   await migrateLinkedStats();
   try { await copyPairRecords(MOCK_LINK, 'link_migrated_mock26_v1'); } catch (e) { console.error('모의 연결 기록 복사 실패:', e.message); }
+  try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
   try { await fixQuestionText('hyungso-1273', '(1), (2) 죄 에는 1개의 형이 선고되어야 하므로 대법원은 (1), (2) 죄 전부에 대하여 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고하거나, 형법 제39조 제1항에 의하여 형을 면제하여야 한다',
     '대법원은 무죄 부분인 (1) 죄만 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고할 수 있다', 'O', 'fix_hyungso1273_v1'); } catch (e) { console.error('문항 수정 실패:', e.message); }
   try { await importUserRecords('data/import/lkh_merge.json', 'import_lkh_v1'); } catch (e) { console.error('학습기록 가져오기 실패:', e.message); }
@@ -269,6 +270,30 @@ async function importUserRecords(file, flag) {
   console.log(`학습기록 가져오기 완료: ${u} 문항 ${ids.length}, 북마크 ${d.bookmarks.length}`);
 }
 // 1회용: 사이트에서 수정된 적이 있어 파일 반영이 안 되는 문항도 특정 문구를 고침
+// 1회용: 진모·2026 모의 추가문제를 각 과목의 '추가문제 > 진모/6모/8모/10모' 목차로 옮기고 회차 태그 제거(사이트 수정본 포함)
+async function applyExtraToc(flag) {
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  let map = {};
+  try { map = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'subjects', 'extra_toc.json'), 'utf8')); } catch (e) { return; }
+  let n = 0;
+  for (const rows of Object.values(map)) {
+    const ids = rows.map(r => r[0]);
+    const cur = await q(`SELECT id, meta FROM questions WHERE id = ANY($1::text[])`, [ids]);
+    const metas = new Map(cur.rows.map(r => [r.id, r.meta]));
+    for (const [id, num, cp] of rows) {
+      if (!metas.has(id)) continue;
+      let m = {}; try { m = JSON.parse(metas.get(id) || '{}') || {}; } catch (e) {}
+      for (const k of ['examTag', 'exam', 'examTitle', 'examType']) delete m[k];
+      await q(`UPDATE questions SET number = $2, categorypath = $3, category = $4, meta = $5 WHERE id = $1`,
+        [id, num, JSON.stringify(cp), cp.join(' > '), JSON.stringify(m)]);
+      n++;
+    }
+  }
+  invalidateBank();
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`추가문제 목차 이동: ${n}문제`);
+}
 async function fixQuestionText(id, from, to, answer, flag) {
   const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
   if (done.rows[0]) return;
