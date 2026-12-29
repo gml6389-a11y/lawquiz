@@ -158,6 +158,8 @@ async function seedAll() {
   }
   await migrateLinkedStats();
   try { await copyPairRecords(MOCK_LINK, 'link_migrated_mock26_v1'); } catch (e) { console.error('모의 연결 기록 복사 실패:', e.message); }
+  try { await fixQuestionText('hyungso-1273', '(1), (2) 죄 에는 1개의 형이 선고되어야 하므로 대법원은 (1), (2) 죄 전부에 대하여 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고하거나, 형법 제39조 제1항에 의하여 형을 면제하여야 한다',
+    '대법원은 무죄 부분인 (1) 죄만 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고할 수 있다', 'O', 'fix_hyungso1273_v1'); } catch (e) { console.error('문항 수정 실패:', e.message); }
   try { await importUserRecords('data/import/lkh_merge.json', 'import_lkh_v1'); } catch (e) { console.error('학습기록 가져오기 실패:', e.message); }
   try { await wipeSubjectRecords('이광희', 'civil', 'wipe_civil_lkh_v1'); } catch (e) { console.error('기록 삭제 실패:', e.message); }
   try { await moveDay('이광희', '2026-12-07', '2026-12-06', 'move_day_lkh_1207'); } catch (e) { console.error('날짜 이동 실패:', e.message); }
@@ -265,6 +267,18 @@ async function importUserRecords(file, flag) {
     [u, d.dailySubj.map(x => x.day), d.dailySubj.map(x => x.subj), d.dailySubj.map(x => x.attempts), d.dailySubj.map(x => x.correct)]);
   await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
   console.log(`학습기록 가져오기 완료: ${u} 문항 ${ids.length}, 북마크 ${d.bookmarks.length}`);
+}
+// 1회용: 사이트에서 수정된 적이 있어 파일 반영이 안 되는 문항도 특정 문구를 고침
+async function fixQuestionText(id, from, to, answer, flag) {
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  const r = await q(`SELECT text FROM questions WHERE id = $1`, [id]);
+  if (r.rows[0] && r.rows[0].text.includes(from)) {
+    await q(`UPDATE questions SET text = $2, answer = $3 WHERE id = $1`, [id, r.rows[0].text.replace(from, to), answer]);
+    invalidateBank();
+    console.log(`문항 수정: ${id}`);
+  }
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
 }
 // 1회용: 연결한 두 지문 사이에 이미 있던 풀이 기록·메모·북마크·막판체크·완벽이해를 서로 복사(한쪽에만 있으면 다른 쪽에 채움)
 async function copyPairRecords(map, flag) {
