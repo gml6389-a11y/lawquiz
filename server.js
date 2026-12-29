@@ -178,7 +178,8 @@ async function seedAll() {
   try { await copyPairRecords(DUP_LINK, 'link_dup_1229_b'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
   try { await applyRowPatch('crim_patch_1229.json', 'crim_patch_1229_v1'); } catch (e) { console.error('형법 보정 실패:', e.message); }
   try { await applyRowPatch('dup_patch_1229b.json', 'dup_patch_1229b_v1'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
-  try { await applyRowPatch('dup_patch_1229c.json', 'dup_patch_1229c_v1'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
+  try { await copyPairRecords(DUP_LINK, 'link_dup_1229_c'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
+  try { await applyRowPatch('dup_patch_1229c.json', 'dup_patch_1229c_v2'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
   try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
   try { await fixQuestionText('hyungso-1273', '(1), (2) 죄 에는 1개의 형이 선고되어야 하므로 대법원은 (1), (2) 죄 전부에 대하여 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고하거나, 형법 제39조 제1항에 의하여 형을 면제하여야 한다',
     '대법원은 무죄 부분인 (1) 죄만 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고할 수 있다', 'O', 'fix_hyungso1273_v1'); } catch (e) { console.error('문항 수정 실패:', e.message); }
