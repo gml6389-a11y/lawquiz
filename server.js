@@ -181,6 +181,22 @@ async function seedAll() {
   try { await copyPairRecords(DUP_LINK, 'link_dup_1229_c'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
   try { await applyRowPatch('dup_patch_1229c.json', 'dup_patch_1229c_v2'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
   try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
+  for (const id of ['hyunggak-934', 'fx-hyunggak-934']) {
+    try {
+      const flag = 'fix_934_v1:' + id;
+      const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+      if (!done.rows[0]) {
+        const r = await q(`SELECT text FROM questions WHERE id = $1`, [id]);
+        if (r.rows[0]) {
+          await q(`UPDATE questions SET text = $2, answer = 'O', explanation = $3 WHERE id = $1`,
+            [id, r.rows[0].text.replace('증거인멸에 있었다면', '증거인멸에 있다 할지라도'),
+             '(4287형상47) 증거인멸 목적이라도 석유로 건물에 연소되기 용이하게 점화했으면 건조물방화의 (미필적) 고의 인정 — 목적이 아니라 수단·방법으로 판단.']);
+          invalidateBank();
+        }
+        await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+      }
+    } catch (e) { console.error('934 수정 실패:', e.message); }
+  }
   try { await fixQuestionText('hyungso-1273', '(1), (2) 죄 에는 1개의 형이 선고되어야 하므로 대법원은 (1), (2) 죄 전부에 대하여 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고하거나, 형법 제39조 제1항에 의하여 형을 면제하여야 한다',
     '대법원은 무죄 부분인 (1) 죄만 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고할 수 있다', 'O', 'fix_hyungso1273_v1'); } catch (e) { console.error('문항 수정 실패:', e.message); }
   try { await importUserRecords('data/import/lkh_merge.json', 'import_lkh_v1'); } catch (e) { console.error('학습기록 가져오기 실패:', e.message); }
