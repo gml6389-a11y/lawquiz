@@ -123,6 +123,15 @@ try {
     if (!PARTNERS.has(b)) PARTNERS.set(b, []); PARTNERS.get(b).push(a);
   }
 } catch (e) { console.error('상법 연결표를 읽지 못했습니다:', e.message); }
+// 2026 모의(형사법·공법) 지문 ↔ 형법·형소법·헌법·행정법에 넣은 같은 지문(또는 이미 있던 같은 지문): 기록 공유
+let MOCK_LINK = {};
+try {
+  MOCK_LINK = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'subjects', 'mock_link.json'), 'utf8'));
+  for (const [a, b] of Object.entries(MOCK_LINK)) {
+    if (!PARTNERS.has(a)) PARTNERS.set(a, []); PARTNERS.get(a).push(b);
+    if (!PARTNERS.has(b)) PARTNERS.set(b, []); PARTNERS.get(b).push(a);
+  }
+} catch (e) { console.error('모의 연결표를 읽지 못했습니다:', e.message); }
 const withPartners = id => [String(id), ...(PARTNERS.get(String(id)) || [])];
 const SEED_USER = 'system';
 const ADMIN_NAME = '관리자';   // 이 닉네임으로 처음 만든 계정이 관리자
@@ -148,6 +157,7 @@ async function seedAll() {
     try { await seedQuestions(sj); } catch (e) { console.error(`[${sj.name}] 반영 실패:`, e.message); }
   }
   await migrateLinkedStats();
+  try { await copyPairRecords(MOCK_LINK, 'link_migrated_mock26_v1'); } catch (e) { console.error('모의 연결 기록 복사 실패:', e.message); }
   try { await importUserRecords('data/import/lkh_merge.json', 'import_lkh_v1'); } catch (e) { console.error('학습기록 가져오기 실패:', e.message); }
   try { await wipeSubjectRecords('이광희', 'civil', 'wipe_civil_lkh_v1'); } catch (e) { console.error('기록 삭제 실패:', e.message); }
   try { await moveDay('이광희', '2026-12-07', '2026-12-06', 'move_day_lkh_1207'); } catch (e) { console.error('날짜 이동 실패:', e.message); }
@@ -255,6 +265,24 @@ async function importUserRecords(file, flag) {
     [u, d.dailySubj.map(x => x.day), d.dailySubj.map(x => x.subj), d.dailySubj.map(x => x.attempts), d.dailySubj.map(x => x.correct)]);
   await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
   console.log(`학습기록 가져오기 완료: ${u} 문항 ${ids.length}, 북마크 ${d.bookmarks.length}`);
+}
+// 1회용: 연결한 두 지문 사이에 이미 있던 풀이 기록·메모·북마크·막판체크·완벽이해를 서로 복사(한쪽에만 있으면 다른 쪽에 채움)
+async function copyPairRecords(map, flag) {
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  const a = [], b = [];
+  for (const [x, y] of Object.entries(map)) { a.push(x, y); b.push(y, x); }
+  if (!a.length) return;
+  const st = await q(`INSERT INTO user_stats (username, question_id, attempts, correct, wrong, last, note, streak)
+    SELECT s.username, m.dst, s.attempts, s.correct, s.wrong, s.last, s.note, s.streak
+    FROM user_stats s JOIN unnest($1::text[], $2::text[]) AS m(src, dst) ON s.question_id = m.src
+    ON CONFLICT (username, question_id) DO NOTHING`, [a, b]);
+  for (const t of ['user_bookmarks', 'user_finalcheck', 'user_mastered'])
+    await q(`INSERT INTO ${t} (username, question_id)
+      SELECT s.username, m.dst FROM ${t} s JOIN unnest($1::text[], $2::text[]) AS m(src, dst) ON s.question_id = m.src
+      ON CONFLICT DO NOTHING`, [a, b]);
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`연결 지문 기록 복사 완료(${flag}): 풀이 ${st.rowCount}건`);
 }
 // 최초 1회: 상법(기말) 풀이 기록을 연결된 상법(변시) 지문에 복사
 async function migrateLinkedStats() {
