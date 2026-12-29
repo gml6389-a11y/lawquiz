@@ -140,6 +140,14 @@ try {
     if (!PARTNERS.has(b)) PARTNERS.set(b, []); PARTNERS.get(b).push(a);
   }
 } catch (e) {}
+let FOCUS_LINK = {};
+try {
+  FOCUS_LINK = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'subjects', 'focus_link.json'), 'utf8'));
+  for (const [a, b] of Object.entries(FOCUS_LINK)) {
+    if (!PARTNERS.has(a)) PARTNERS.set(a, []); PARTNERS.get(a).push(b);
+    if (!PARTNERS.has(b)) PARTNERS.set(b, []); PARTNERS.get(b).push(a);
+  }
+} catch (e) {}
 const withPartners = id => [String(id), ...(PARTNERS.get(String(id)) || [])];
 const SEED_USER = 'system';
 const ADMIN_NAME = '관리자';   // 이 닉네임으로 처음 만든 계정이 관리자
@@ -166,6 +174,7 @@ async function seedAll() {
   }
   await migrateLinkedStats();
   try { await copyPairRecords(MOCK_LINK, 'link_migrated_mock26_v1'); } catch (e) { console.error('모의 연결 기록 복사 실패:', e.message); }
+  try { await copyPairRecords(FOCUS_LINK, 'link_focus_1229_v1'); } catch (e) { console.error('집중세트 기록 복사 실패:', e.message); }
   try { await copyPairRecords(DUP_LINK, 'link_dup_1229_b'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
   try { await applyRowPatch('crim_patch_1229.json', 'crim_patch_1229_v1'); } catch (e) { console.error('형법 보정 실패:', e.message); }
   try { await applyRowPatch('dup_patch_1229b.json', 'dup_patch_1229b_v1'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
