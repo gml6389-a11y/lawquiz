@@ -132,6 +132,14 @@ try {
     if (!PARTNERS.has(b)) PARTNERS.set(b, []); PARTNERS.get(b).push(a);
   }
 } catch (e) { console.error('모의 연결표를 읽지 못했습니다:', e.message); }
+let DUP_LINK = {};
+try {
+  DUP_LINK = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'subjects', 'dup_link.json'), 'utf8'));
+  for (const [a, b] of Object.entries(DUP_LINK)) {
+    if (!PARTNERS.has(a)) PARTNERS.set(a, []); PARTNERS.get(a).push(b);
+    if (!PARTNERS.has(b)) PARTNERS.set(b, []); PARTNERS.get(b).push(a);
+  }
+} catch (e) {}
 const withPartners = id => [String(id), ...(PARTNERS.get(String(id)) || [])];
 const SEED_USER = 'system';
 const ADMIN_NAME = '관리자';   // 이 닉네임으로 처음 만든 계정이 관리자
@@ -158,6 +166,8 @@ async function seedAll() {
   }
   await migrateLinkedStats();
   try { await copyPairRecords(MOCK_LINK, 'link_migrated_mock26_v1'); } catch (e) { console.error('모의 연결 기록 복사 실패:', e.message); }
+  try { await copyPairRecords(DUP_LINK, 'link_dup_crim_1229'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
+  try { await applyRowPatch('crim_patch_1229.json', 'crim_patch_1229_v1'); } catch (e) { console.error('형법 보정 실패:', e.message); }
   try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
   try { await fixQuestionText('hyungso-1273', '(1), (2) 죄 에는 1개의 형이 선고되어야 하므로 대법원은 (1), (2) 죄 전부에 대하여 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고하거나, 형법 제39조 제1항에 의하여 형을 면제하여야 한다',
     '대법원은 무죄 부분인 (1) 죄만 파기 환송하여야 하고, 환송받은 법원은 (1) 죄 부분을 유죄로 판단하더라도 형을 선고하지 아니한다는 주문을 선고할 수 있다', 'O', 'fix_hyungso1273_v1'); } catch (e) { console.error('문항 수정 실패:', e.message); }
@@ -293,6 +303,27 @@ async function applyExtraToc(flag) {
   invalidateBank();
   await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
   console.log(`추가문제 목차 이동: ${n}문제`);
+}
+// 1회용: 목차 이동(cp)·숨김(hide)을 사이트 수정본까지 포함해 DB에 반영
+async function applyRowPatch(file, flag) {
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  let rows = [];
+  try { rows = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'subjects', file), 'utf8')); } catch (e) { return; }
+  const cur = await q(`SELECT id, meta FROM questions WHERE id = ANY($1::text[])`, [rows.map(r => r.id)]);
+  const metas = new Map(cur.rows.map(r => [r.id, r.meta]));
+  let n = 0;
+  for (const r of rows) {
+    if (!metas.has(r.id)) continue;
+    let m = {}; try { m = JSON.parse(metas.get(r.id) || '{}') || {}; } catch (e) {}
+    if (r.hide) { m.hidden = true; m.userHidden = true; m.hiddenReason = 'duplicate'; }
+    if (r.cp) await q(`UPDATE questions SET categorypath = $2, category = $3, meta = $4 WHERE id = $1`, [r.id, JSON.stringify(r.cp), r.cp.join(' > '), JSON.stringify(m)]);
+    else await q(`UPDATE questions SET meta = $2 WHERE id = $1`, [r.id, JSON.stringify(m)]);
+    n++;
+  }
+  invalidateBank();
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`문항 보정(${file}): ${n}문제`);
 }
 async function fixQuestionText(id, from, to, answer, flag) {
   const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
