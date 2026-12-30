@@ -180,7 +180,7 @@ async function seedAll() {
   try { await applyRowPatch('dup_patch_1229b.json', 'dup_patch_1229b_v1'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
   try { await copyPairRecords(DUP_LINK, 'link_dup_1229_c'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
   try { await applyRowPatch('dup_patch_1229c.json', 'dup_patch_1229c_v2'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
-  try { await applyRowPatch('dw_hide_1230.json', 'dw_hide_1230_v18'); } catch (e) { console.error('박도원 숨김 실패:', e.message); }
+  try { await applyRowPatch('dw_hide_1230.json', 'dw_hide_1230_v19'); } catch (e) { console.error('박도원 숨김 실패:', e.message); }
   try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
   for (const id of ['hyunggak-934', 'fx-hyunggak-934']) {
     try {
@@ -346,6 +346,7 @@ async function applyRowPatch(file, flag) {
     if (!metas.has(r.id)) continue;
     let m = {}; try { m = JSON.parse(metas.get(r.id) || '{}') || {}; } catch (e) {}
     if (r.hide) { m.hidden = true; m.userHidden = true; m.hiddenReason = 'duplicate'; }
+    if (r.unhide) { delete m.hidden; delete m.userHidden; delete m.hiddenReason; }
     if (r.cp) await q(`UPDATE questions SET categorypath = $2, category = $3, meta = $4 WHERE id = $1`, [r.id, JSON.stringify(r.cp), r.cp.join(' > '), JSON.stringify(m)]);
     else await q(`UPDATE questions SET meta = $2 WHERE id = $1`, [r.id, JSON.stringify(m)]);
     n++;
