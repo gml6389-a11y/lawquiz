@@ -180,7 +180,7 @@ async function seedAll() {
   try { await applyRowPatch('dup_patch_1229b.json', 'dup_patch_1229b_v1'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
   try { await copyPairRecords(DUP_LINK, 'link_dup_1229_c'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
   try { await applyRowPatch('dup_patch_1229c.json', 'dup_patch_1229c_v2'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
-  try { await applyRowPatch('dw_hide_1230.json', 'dw_hide_1230_v12'); } catch (e) { console.error('박도원 숨김 실패:', e.message); }
+  try { await applyRowPatch('dw_hide_1230.json', 'dw_hide_1230_v13'); } catch (e) { console.error('박도원 숨김 실패:', e.message); }
   try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
   for (const id of ['hyunggak-934', 'fx-hyunggak-934']) {
     try {
