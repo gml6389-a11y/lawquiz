@@ -2585,7 +2585,7 @@ function bankPage(){
 }
 
 // ---------- 오답노트: 문제 클릭 → 팝업 ----------
-function openQPopup(id){ S.qPopup = id; S.editingId = null; render(); }
+function openQPopup(id){ S.qPopup = id; S.editingId = null; S.popupList = (S.curList || []).slice(); render(); }
 function popupNav(d){
   let L = S.popupList || [], i = L.indexOf(S.qPopup);
   if(i < 0 || !L[i+d]) return;
@@ -2607,7 +2607,7 @@ function qPopupView(){
       <div class="modalHeader">
         <b>${q.type==='ox'?'OX':'5지선다'} ${m.exam?'· '+esc(m.exam):''}${nav?` <span class="meta" style="font-weight:400">${pi+1} / ${PL.length}</span>`:''}</b>
         <div style="display:flex;gap:6px;align-items:center">
-          ${editing ? '' : `<button class="badge btn" onclick="openEdit('${esc(q.id)}')">수정</button>`}
+          ${editing ? '' : `${masteredBtn(q.id)}${finalBtn(q.id)}<button class="starBtn ${bookmarks.includes(q.id)?'on':''}" style="font-size:24px;min-height:36px" onclick="toggleBook('${esc(q.id)}')" aria-label="별표">${bookmarks.includes(q.id)?'★':'☆'}</button><button class="badge btn" onclick="openEdit('${esc(q.id)}')">수정</button>`}
           <button class="back" onclick="closeQPopup()">✕</button>
         </div>
       </div>
@@ -2742,7 +2742,7 @@ function wrongListPage(){
   let idx = bankIndex();
   let sortK = S.wrongSort || "unit";
   arr = arr.slice().sort(sortK === "cnt" ? ((a,b)=>(st(b.id).wrong - st(a.id).wrong) || (idx[a.id]-idx[b.id])) : ((a,b)=>idx[a.id]-idx[b.id]));
-  S.popupList = arr.map(q => q.id);
+  S.curList = arr.map(q => q.id);
   let cntChip = (k, label) => `<button class="${(S.wrongCnt||'all')===k?'active':''}" onclick="S.wrongCnt='${k}';render()">${label}</button>`;
   let lastTop = null;
   let items = arr.map(q => {
@@ -2761,6 +2761,7 @@ function wrongListPage(){
     <small style="color:#777">${esc(path.slice(1).join(" > ") || top)}</small>
     <p style="white-space:pre-wrap;margin:6px 0"><b>${esc(q.text.length>220?q.text.slice(0,220)+'…':q.text)}</b></p>
     <small>풀이 ${t.attempts}회 · 오답 ${t.wrong}회 · 연속 정답 ${t.streak||0}회</small>
+    ${q.meta&&q.meta.source?`<div class="meta" style="margin-top:3px;font-size:12px">출처: ${esc(q.meta.source)}${q.sourcePages&&!/쪽|p\.|\d+번/.test(q.meta.source)?' · '+esc(String(q.sourcePages).replace(/[\[\]\s]/g,''))+'쪽':''}</div>`:''}
   </div>`;}).join('');
   return topBar(c.noun + " 문제 보기", c.page)+`<section class="title"><h1>${c.noun} 문제 · ${esc(subjName(SUBJ))}</h1><p>${arr.length}문제${!isW&&P().mix?` (${c.mixNoun} 포함)`:''} · 문제를 누르면 정답·해설이 열립니다</p></section>
   <section class="section">
