@@ -181,6 +181,7 @@ async function seedAll() {
   try { await copyPairRecords(DUP_LINK, 'link_dup_1229_c'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
   try { await applyRowPatch('dup_patch_1229c.json', 'dup_patch_1229c_v2'); } catch (e) { console.error('중복 숨김 실패:', e.message); }
   try { await applyRowPatch('dw_hide_1230.json', 'dw_hide_1230_v26'); } catch (e) { console.error('박도원 숨김 실패:', e.message); }
+  try { await normalizeEditedSpacing('행정법', 'norm_space_admin_v1'); } catch (e) { console.error('띄어쓰기 정리 실패:', e.message); }
   try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
   for (const id of ['hyunggak-934', 'fx-hyunggak-934']) {
     try {
@@ -334,6 +335,33 @@ async function applyExtraToc(flag) {
   console.log(`추가문제 목차 이동: ${n}문제`);
 }
 // 1회용: 목차 이동(cp)·숨김(hide)을 사이트 수정본까지 포함해 DB에 반영
+
+function normSpacing(s) {
+  if (!s) return s;
+  const P = '(?:상|이|가|은|는|을|를|의|에|와|과|로|으로|도|만|에서|에게|이나|이라|이란|에도|에는|이며|이고|등|과의|와의|으로서|로서|에의|에서의|에서는|부터|까지|조차|처럼|보다|이므로|이어서|이지만|인|일|임)';
+  s = s.replace(/「\s+/g, '「').replace(/\s+」/g, '」');
+  s = s.replace(/([가-힣0-9A-Za-z\)」’”,])「/g, '$1 「');
+  s = s.replace(new RegExp('」(?=[가-힣0-9])(?!' + P + ')', 'g'), '」 ');
+  s = s.replace(/제\s+(\d+)\s*(조|항|호|편|장|절)/g, '제$1$2').replace(/(조|항)(?=제\d)/g, '$1 ');
+  s = s.replace(/([가-힣])\s?수\s?(있|없)/g, (m, a, b) => ((a.charCodeAt(0) - 0xAC00) % 28 === 8 ? a + ' 수 ' + b : m));
+  s = s.replace(/[ \t]+([,)」』\]])/g, '$1').replace(/([(\[「『])[ \t]+/g, '$1');
+  s = s.replace(/[ \t]*·[ \t]*/g, '·').replace(/,(?=[가-힣A-Za-z「(])/g, ', ');
+  s = s.replace(/(\S)[ \t]{2,}(?=\S)/g, '$1 ').replace(/[ \t]+\n/g, '\n');
+  return s;
+}
+async function normalizeEditedSpacing(subject, flag) {
+  const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
+  if (done.rows[0]) return;
+  const r = await q(`SELECT id, text, explanation FROM questions WHERE subject = $1 AND updated_by <> $2`, [subject, SEED_USER]);
+  let n = 0;
+  for (const row of r.rows) {
+    const t = normSpacing(row.text), e = normSpacing(row.explanation);
+    if (t !== row.text || e !== row.explanation) { await q(`UPDATE questions SET text = $2, explanation = $3 WHERE id = $1`, [row.id, t, e]); n++; }
+  }
+  if (n) invalidateBank();
+  await q(`INSERT INTO app_meta (key, value) VALUES ($1, $2)`, [flag, new Date().toISOString()]);
+  console.log(`띄어쓰기 정리(${subject}): ${n}문제`);
+}
 async function applyRowPatch(file, flag) {
   const done = await q(`SELECT value FROM app_meta WHERE key = $1`, [flag]);
   if (done.rows[0]) return;
