@@ -275,6 +275,10 @@ body{background:var(--paper);color:var(--ink);font-family:"Pretendard Variable",
 .modalOverlay{background:rgba(15,20,30,.5)}
 .modalContent{border-radius:16px;box-shadow:0 18px 50px rgba(15,20,30,.25)}
 .modalHeader,.modalFooter{border-color:var(--line2)}
+.popNav{position:fixed;top:50%;transform:translateY(-50%);z-index:100;width:52px;height:52px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#1e2d4a;font-size:34px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;padding:0 0 4px}
+.popNav:disabled{opacity:.3;cursor:default}
+.popPrev{left:max(8px,calc(50% - 330px - 66px))}.popNext{right:max(8px,calc(50% - 330px - 66px))}
+@media(max-width:820px){.popNav{width:42px;height:42px;font-size:28px}.popPrev{left:4px}.popNext{right:4px}}
 .modalHeader b{font-size:16px;font-weight:700;letter-spacing:-0.02em}
 
 /* 타이머 */
@@ -2582,6 +2586,12 @@ function bankPage(){
 
 // ---------- 오답노트: 문제 클릭 → 팝업 ----------
 function openQPopup(id){ S.qPopup = id; S.editingId = null; render(); }
+function popupNav(d){
+  let L = S.popupList || [], i = L.indexOf(S.qPopup);
+  if(i < 0 || !L[i+d]) return;
+  S.qPopup = L[i+d]; S.editingId = null; S.editDraft = null; render();
+  let b = document.querySelector('.modalBody'); if(b) b.scrollTop = 0;
+}
 function closeQPopup(){ S.qPopup = null; S.editingId = null; S.editDraft = null; render(); }
 function qPopupView(){
   let q = bank.find(x => x.id === S.qPopup);
@@ -2589,10 +2599,13 @@ function qPopupView(){
   let t = st(q.id), m = q.meta || {};
   let ans = q.noAnswer ? [] : parseAnswerTokens(q.answer);
   let editing = S.editingId === q.id;
+  let PL = S.popupList || [], pi = PL.indexOf(q.id), nav = pi >= 0 && !editing;
   return `<div class="modalOverlay" onclick="if(event.target===this)closeQPopup()">
+    ${nav ? `<button class="popNav popPrev" ${pi>0?'':'disabled'} onclick="event.stopPropagation();popupNav(-1)" aria-label="이전 문제">‹</button>
+    <button class="popNav popNext" ${pi<PL.length-1?'':'disabled'} onclick="event.stopPropagation();popupNav(1)" aria-label="다음 문제">›</button>` : ''}
     <div class="modalContent">
       <div class="modalHeader">
-        <b>${q.type==='ox'?'OX':'5지선다'} ${m.exam?'· '+esc(m.exam):''}</b>
+        <b>${q.type==='ox'?'OX':'5지선다'} ${m.exam?'· '+esc(m.exam):''}${nav?` <span class="meta" style="font-weight:400">${pi+1} / ${PL.length}</span>`:''}</b>
         <div style="display:flex;gap:6px;align-items:center">
           ${editing ? '' : `<button class="badge btn" onclick="openEdit('${esc(q.id)}')">수정</button>`}
           <button class="back" onclick="closeQPopup()">✕</button>
@@ -2729,6 +2742,7 @@ function wrongListPage(){
   let idx = bankIndex();
   let sortK = S.wrongSort || "unit";
   arr = arr.slice().sort(sortK === "cnt" ? ((a,b)=>(st(b.id).wrong - st(a.id).wrong) || (idx[a.id]-idx[b.id])) : ((a,b)=>idx[a.id]-idx[b.id]));
+  S.popupList = arr.map(q => q.id);
   let cntChip = (k, label) => `<button class="${(S.wrongCnt||'all')===k?'active':''}" onclick="S.wrongCnt='${k}';render()">${label}</button>`;
   let lastTop = null;
   let items = arr.map(q => {
@@ -3621,6 +3635,8 @@ document.addEventListener("keydown", function(e){
   let t = e.target, tag = (t && t.tagName || "").toLowerCase();
   if(tag === "input" || tag === "textarea" || tag === "select" || (t && t.isContentEditable)) return;
   if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if(S.qPopup && !S.editingId && (e.key === "ArrowLeft" || e.key === "ArrowRight")){ e.preventDefault(); popupNav(e.key === "ArrowLeft" ? -1 : 1); return; }
+  if(S.qPopup && !S.editingId && e.key === "Escape"){ e.preventDefault(); closeQPopup(); return; }
   if(S.showSetupModal || S.qPopup || S.editingId) return;
   let k = e.key;
   if(S.screen === "quizPage"){
