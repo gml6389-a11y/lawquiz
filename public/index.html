@@ -1500,6 +1500,8 @@ function buildTocTree(g, s, list){
       curr = curr[name].children;
     }
   }
+  // 최신판례 대단원은 항상 맨 아래로
+  if(root["최신판례"]){ let t = root["최신판례"]; delete root["최신판례"]; root["최신판례"] = t; }
   return root;
 }
 
