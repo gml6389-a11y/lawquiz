@@ -183,8 +183,8 @@ async function seedAll() {
   try { await applyRowPatch('dw_hide_1230.json', 'dw_hide_1230_v26'); } catch (e) { console.error('박도원 숨김 실패:', e.message); }
   try { await applyRowPatch('const_src_trs.json', 'const_src_trs_v1'); } catch (e) { console.error('헌법 출처 변경 실패:', e.message); }
   try { await applyRowPatch('choipan_exp_trim.json', 'choipan_exp_trim_v1'); } catch (e) { console.error('최판 해설 정리 실패:', e.message); }
-  try { await copyPairRecords(DUP_LINK, 'link_dup_0102'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
-  try { await applyRowPatch('choipan_dup_hide.json', 'choipan_dup_hide_v1'); } catch (e) { console.error('최판 중복 숨김 실패:', e.message); }
+  try { await copyPairRecords(DUP_LINK, 'link_dup_0102b'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
+  try { await applyRowPatch('choipan_dup_hide_v2.json', 'choipan_dup_hide_v2'); } catch (e) { console.error('최판 중복 숨김 실패:', e.message); }
   try { await normalizeEditedSpacing('행정법', 'norm_space_admin_v1'); } catch (e) { console.error('띄어쓰기 정리 실패:', e.message); }
   try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
   for (const id of ['hyunggak-934', 'fx-hyunggak-934']) {
