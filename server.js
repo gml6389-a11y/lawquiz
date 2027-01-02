@@ -185,6 +185,7 @@ async function seedAll() {
   try { await applyRowPatch('choipan_exp_trim.json', 'choipan_exp_trim_v1'); } catch (e) { console.error('최판 해설 정리 실패:', e.message); }
   try { await copyPairRecords(DUP_LINK, 'link_dup_0102b'); } catch (e) { console.error('중복 연결 기록 복사 실패:', e.message); }
   try { await applyRowPatch('choipan_dup_hide_v2.json', 'choipan_dup_hide_v2'); } catch (e) { console.error('최판 중복 숨김 실패:', e.message); }
+  try { await applyRowPatch('choipan_0102.json', 'choipan_jungpage_ctx_v1'); } catch (e) { console.error('최판 쪽수·앞판시 보정 실패:', e.message); }
   try { await normalizeEditedSpacing('행정법', 'norm_space_admin_v1'); } catch (e) { console.error('띄어쓰기 정리 실패:', e.message); }
   try { await applyExtraToc('extra_toc_v1'); } catch (e) { console.error('추가문제 목차 이동 실패:', e.message); }
   for (const id of ['hyunggak-934', 'fx-hyunggak-934']) {
@@ -382,6 +383,7 @@ async function applyRowPatch(file, flag) {
     if (r.meta) Object.assign(m, r.meta);
     if (r.sp != null) await q(`UPDATE questions SET sourcepages = $2 WHERE id = $1`, [r.id, r.sp]);
     if (r.exp != null) await q(`UPDATE questions SET explanation = $2 WHERE id = $1 AND explanation = $3`, [r.id, r.exp, r.expOld || '']);
+    if (r.text != null) await q(`UPDATE questions SET text = $2 WHERE id = $1 AND text = $3`, [r.id, r.text, r.textOld || '']);
     if (r.cp) await q(`UPDATE questions SET categorypath = $2, category = $3, meta = $4 WHERE id = $1`, [r.id, JSON.stringify(r.cp), r.cp.join(' > '), JSON.stringify(m)]);
     else await q(`UPDATE questions SET meta = $2 WHERE id = $1`, [r.id, JSON.stringify(m)]);
     n++;
